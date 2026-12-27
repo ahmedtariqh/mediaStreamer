@@ -27,6 +27,7 @@ class PlaybackService : Service() {
         var inPip = false
         const val CHANNEL = "media_playback"
         const val NOTIFICATION = 7901
+        private val pendingCommands = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
 
         fun send(context: Context, method: String, args: Map<*, *> = emptyMap<Any, Any>()) {
             instance
@@ -35,10 +36,12 @@ class PlaybackService : Service() {
                     it.command(method, JSONObject(args))
                     return
                 }
+            val token = java.util.UUID.randomUUID().toString()
+            pendingCommands[token] = JSONObject(args)
             val intent =
                 Intent(context, PlaybackService::class.java)
                     .putExtra("method", method)
-                    .putExtra("args", JSONObject(args).toString())
+                    .putExtra("argsToken", token)
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
             else context.startService(intent)
         }
@@ -289,10 +292,11 @@ class PlaybackService : Service() {
             else 0,
         )
         try {
-            command(
-                intent?.getStringExtra("method") ?: "pause",
-                JSONObject(intent?.getStringExtra("args") ?: "{}"),
-            )
+            val token = intent?.getStringExtra("argsToken")
+            val argsJson =
+                token?.let { pendingCommands.remove(it) }
+                    ?: JSONObject(intent?.getStringExtra("args") ?: "{}")
+            command(intent?.getStringExtra("method") ?: "pause", argsJson)
         } catch (e: Throwable) {
             error = e.message ?: "Playback failed"
             pause()
