@@ -13,7 +13,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   bool pip = false, _busy = false, _foreground = true;
   Timer? _poller;
   int _lastSave = 0, _queueVersion = -1;
-  bool _disposed = false, _hasDetails = false;
+  bool _disposed = false, _hasDetails = false, _initialized = false;
   String? actionError;
   Object? _queueRaw;
   List<MediaEntry> _queueCache = const [];
@@ -37,6 +37,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   int get duration => (state['duration'] as num?)?.toInt() ?? 0;
   double get rate => (state['rate'] as num?)?.toDouble() ?? 1;
   Future<void> init() async {
+    _initialized = true;
     WidgetsBinding.instance.addObserver(this);
     channel.setMethodCallHandler((call) async {
       if (call.method == 'pipChanged') {
@@ -51,7 +52,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _schedulePoll() {
     _poller?.cancel();
-    if (_disposed || (!_foreground && !pip)) return;
+    if (!_initialized || _disposed || (!_foreground && !pip)) return;
     final delay = (playing || state['buffering'] == true)
         ? const Duration(milliseconds: 500)
         : const Duration(milliseconds: 2000);
