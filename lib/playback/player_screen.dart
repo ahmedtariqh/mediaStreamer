@@ -1102,6 +1102,12 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     }
 
     await _setSurfaceVisible(false);
+    if (!mounted) {
+      await _setSurfaceVisible(true);
+      titleCtrl.dispose();
+      noteCtrl.dispose();
+      return;
+    }
     bool? saved;
     try {
       saved = await showDialog<bool>(
@@ -1536,6 +1542,11 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
   Future<void> _notes(MediaEntry m) async {
     final ctrl = TextEditingController();
     await _setSurfaceVisible(false);
+    if (!mounted) {
+      await _setSurfaceVisible(true);
+      ctrl.dispose();
+      return;
+    }
     String? result;
     try {
       result = await showDialog<String>(
