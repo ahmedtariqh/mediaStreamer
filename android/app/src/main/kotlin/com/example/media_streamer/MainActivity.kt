@@ -190,6 +190,15 @@ class MainActivity : FlutterActivity() {
                 )
 
             cursor?.use {
+                val idIndex = it.getColumnIndex(MediaStore.MediaColumns._ID)
+                val titleIndex = it.getColumnIndex(MediaStore.MediaColumns.TITLE)
+                val durationIndex = it.getColumnIndex("duration")
+                val addedIndex = it.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+                val artistIndex = if (isVideo) -1 else it.getColumnIndex("artist")
+                val albumIndex = if (isVideo) -1 else it.getColumnIndex("album")
+                val genreIndex =
+                    if (isVideo || android.os.Build.VERSION.SDK_INT < 30) -1
+                    else it.getColumnIndex("genre")
                 val pathIndex = it.getColumnIndex(MediaStore.MediaColumns.DATA)
                 val nameIndex = it.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
                 val sizeIndex = it.getColumnIndex(MediaStore.MediaColumns.SIZE)
@@ -202,6 +211,7 @@ class MainActivity : FlutterActivity() {
                     val modified = if (modifiedIndex >= 0) it.getLong(modifiedIndex) else 0L
 
                     if (path != null && name != null) {
+                        val id = if (idIndex >= 0) it.getLong(idIndex) else 0L
                         results.add(
                             mapOf(
                                 "path" to path,
@@ -210,24 +220,13 @@ class MainActivity : FlutterActivity() {
                                 "modified" to modified,
                                 "isVideo" to isVideo,
                                 "contentUri" to
-                                    android.content.ContentUris.withAppendedId(
-                                            uri,
-                                            it.getLong(it.getColumnIndexOrThrow("_id")),
-                                        )
-                                        .toString(),
-                                "title" to it.getString(it.getColumnIndexOrThrow("title")),
-                                "duration" to it.getLong(it.getColumnIndexOrThrow("duration")),
-                                "added" to
-                                    it.getLong(it.getColumnIndexOrThrow("date_added")) * 1000,
-                                "artist" to
-                                    if (isVideo) ""
-                                    else it.getString(it.getColumnIndexOrThrow("artist")),
-                                "genre" to
-                                    if (isVideo || android.os.Build.VERSION.SDK_INT < 30) ""
-                                    else it.getString(it.getColumnIndexOrThrow("genre")),
-                                "album" to
-                                    if (isVideo) ""
-                                    else it.getString(it.getColumnIndexOrThrow("album")),
+                                    android.content.ContentUris.withAppendedId(uri, id).toString(),
+                                "title" to ((if (titleIndex >= 0) it.getString(titleIndex) else null) ?: name),
+                                "duration" to (if (durationIndex >= 0) it.getLong(durationIndex) else 0L),
+                                "added" to ((if (addedIndex >= 0) it.getLong(addedIndex) else 0L) * 1000L),
+                                "artist" to ((if (artistIndex >= 0) it.getString(artistIndex) else null) ?: ""),
+                                "genre" to ((if (genreIndex >= 0) it.getString(genreIndex) else null) ?: ""),
+                                "album" to ((if (albumIndex >= 0) it.getString(albumIndex) else null) ?: ""),
                             )
                         )
                     }

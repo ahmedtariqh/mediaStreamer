@@ -86,6 +86,7 @@ class PlaybackService : Service() {
                 "globalRate" to prefs.getBoolean("globalRate", true),
                 "repeat" to prefs.getString("repeat", "off"),
                 "shuffle" to prefs.getBoolean("shuffle", false),
+                "queueVersion" to 0L,
             )
         }
 
@@ -107,6 +108,18 @@ class PlaybackService : Service() {
     private var descriptor: ParcelFileDescriptor? = null
     private var session: MediaSessionCompat? = null
     private val queue = mutableListOf<JSONObject>()
+    private var queueVersion = 0L
+    private var cachedQueueMaps: List<Map<String, Any?>> = emptyList()
+    private val eqPresetsCache by lazy {
+        (0 until MediaPlayer.Equalizer.getPresetCount()).map {
+            MediaPlayer.Equalizer.getPresetName(it)
+        }
+    }
+    private val eqFrequenciesCache by lazy {
+        (0 until MediaPlayer.Equalizer.getBandCount()).map {
+            MediaPlayer.Equalizer.getBandFrequency(it).toDouble()
+        }
+    }
     private val history = mutableListOf<Int>()
     private var index = 0
     private var stopping = false
@@ -180,7 +193,7 @@ class PlaybackService : Service() {
                         if (!sleepAtEnd) pause()
                     }
                     if (++saveTicks % 20 == 0) {
-                        save()
+                        savePosition()
                         updateNotification()
                     }
                 }
@@ -199,6 +212,7 @@ class PlaybackService : Service() {
                 JSONArray()
             }
         for (i in 0 until items.length()) queue.add(items.getJSONObject(i))
+        refreshQueueCache()
         index = prefs.getInt("index", 0).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
         repeat = prefs.getString("repeat", "off") ?: "off"
         shuffle = prefs.getBoolean("shuffle", false)
@@ -299,6 +313,10 @@ class PlaybackService : Service() {
                 arrayListOf(
                     "--audio-time-stretch",
                     "--no-video-title-show",
+                    "--file-caching=1000",
+                    "--drop-late-frames",
+                    "--skip-frames",
+                    "--avcodec-fast",
                     "--network-caching=${prefs.getInt("networkCaching", 1500)}",
                 ),
             )
@@ -541,12 +559,17 @@ class PlaybackService : Service() {
     }
 
     private fun applyEqualizer() {
-        equalizer =
-            MediaPlayer.Equalizer.create().apply {
+        val eq =
+            (equalizer ?: MediaPlayer.Equalizer.create().also { equalizer = it }).apply {
                 setPreAmp(eqPreamp)
                 for (i in eqBands.indices) setAmp(i, eqBands[i])
             }
-        player?.setEqualizer(if (eqEnabled) equalizer else null)
+        player?.setEqualizer(if (eqEnabled) eq else null)
+    }
+
+    private fun refreshQueueCache() {
+        queueVersion++
+        cachedQueueMaps = queue.map { jsonMap(it) }
     }
 
     fun command(method: String, args: JSONObject) {
@@ -557,6 +580,7 @@ class PlaybackService : Service() {
                 queue.clear()
                 val list = args.getJSONArray("items")
                 for (i in 0 until list.length()) queue.add(list.getJSONObject(i))
+                refreshQueueCache()
                 history.clear()
                 currentUri = null
                 open(args.optInt("index", 0), args.optLong("legacyPosition", 0))
@@ -649,6 +673,7 @@ class PlaybackService : Service() {
                 val at =
                     if (method == "playNext") (index + 1).coerceAtMost(queue.size) else queue.size
                 for (i in 0 until list.length()) queue.add(at + i, list.getJSONObject(i))
+                refreshQueueCache()
                 save()
             }
             "select" -> open(args.getInt("index"))
@@ -658,6 +683,7 @@ class PlaybackService : Service() {
                 require(from in queue.indices && to in queue.indices)
                 val item = queue.removeAt(from)
                 queue.add(to, item)
+                refreshQueueCache()
                 index = PlaybackPolicy.movedIndex(index, from, to)
                 history.clear()
                 save()
@@ -667,6 +693,7 @@ class PlaybackService : Service() {
                 require(at in queue.indices)
                 save()
                 queue.removeAt(at)
+                refreshQueueCache()
                 history.clear()
                 if (at == index) {
                     currentUri = null
@@ -705,6 +732,7 @@ class PlaybackService : Service() {
                 val old = args.getString("old")
                 val new = args.getString("new")
                 queue.filter { it.optString("uri") == old }.forEach { it.put("uri", new) }
+                refreshQueueCache()
                 if (currentUri == old) currentUri = new
                 if (finishedUri == old) finishedUri = new
                 save()
@@ -771,58 +799,71 @@ class PlaybackService : Service() {
         multicast = null
     }
 
-    fun snapshot(): Map<String, Any?> {
+    fun snapshot(
+        knownQueueVersion: Long = -1L,
+        includeDetails: Boolean = true,
+    ): Map<String, Any?> {
         val p = player ?: return saved(this) + mapOf("error" to error)
-        fun tracks(items: Array<MediaPlayer.TrackDescription>?): List<Map<String, Any>> =
-            items?.map { mapOf("id" to it.id, "name" to it.name) } ?: emptyList()
-        val chapters = p?.let { it.getChapters(it.title) }
-        return mapOf(
-            "queue" to queue.map { jsonMap(it) },
-            "index" to index,
-            "position" to (p?.time?.coerceAtLeast(0) ?: prefs.getLong("position", 0)),
-            "duration" to (p?.length?.coerceAtLeast(0) ?: 0),
-            "playing" to (p?.isPlaying ?: false),
-            "visible" to visible,
-            "buffering" to buffering,
-            "error" to error,
-            "rate" to (p?.rate ?: prefs.getFloat("rate", 1f)).toDouble(),
-            "globalRate" to prefs.getBoolean("globalRate", true),
-            "repeat" to repeat,
-            "shuffle" to shuffle,
-            "volume" to (p?.volume ?: 100),
-            "audioOnly" to audioOnly,
-            "a" to a,
-            "b" to b,
-            "sleepUntil" to sleepUntil,
-            "sleepAtEnd" to sleepAtEnd,
-            "audioTracks" to tracks(p?.audioTracks),
-            "subtitleTracks" to tracks(p?.spuTracks),
-            "videoTracks" to tracks(p?.videoTracks),
-            "audioTrack" to p?.audioTrack,
-            "subtitleTrack" to p?.spuTrack,
-            "videoTrack" to p?.videoTrack,
-            "audioDelay" to ((p?.audioDelay ?: 0) / 1000),
-            "subtitleDelay" to ((p?.spuDelay ?: 0) / 1000),
-            "chapters" to
-                (chapters?.mapIndexed { i, c ->
+        val result =
+            mutableMapOf<String, Any?>(
+                "queueVersion" to queueVersion,
+                "index" to index,
+                "position" to p.time.coerceAtLeast(0),
+                "duration" to p.length.coerceAtLeast(0),
+                "playing" to p.isPlaying,
+                "visible" to visible,
+                "buffering" to buffering,
+                "error" to error,
+                "rate" to p.rate.toDouble(),
+                "globalRate" to prefs.getBoolean("globalRate", true),
+                "repeat" to repeat,
+                "shuffle" to shuffle,
+                "volume" to p.volume,
+                "audioOnly" to audioOnly,
+                "a" to a,
+                "b" to b,
+                "sleepUntil" to sleepUntil,
+                "sleepAtEnd" to sleepAtEnd,
+                "eqEnabled" to eqEnabled,
+                "eqBands" to eqBands.map { it.toDouble() },
+                "eqPreamp" to eqPreamp.toDouble(),
+                "renderers" to renderers.map { mapOf("id" to it.key, "name" to it.value.displayName) },
+                "castName" to castName,
+                "completedUri" to prefs.getString("completedUri", null),
+            )
+        if (knownQueueVersion != queueVersion) {
+            result["queue"] = cachedQueueMaps
+        }
+        if (includeDetails) {
+            fun tracks(items: Array<MediaPlayer.TrackDescription>?): List<Map<String, Any>> =
+                items?.map { mapOf("id" to it.id, "name" to it.name) } ?: emptyList()
+            val chapters = p.getChapters(p.title)
+            result["audioTracks"] = tracks(p.audioTracks)
+            result["subtitleTracks"] = tracks(p.spuTracks)
+            result["videoTracks"] = tracks(p.videoTracks)
+            result["audioTrack"] = p.audioTrack
+            result["subtitleTrack"] = p.spuTrack
+            result["videoTrack"] = p.videoTrack
+            result["audioDelay"] = p.audioDelay / 1000
+            result["subtitleDelay"] = p.spuDelay / 1000
+            result["chapters"] =
+                chapters?.mapIndexed { i, c ->
                     mapOf("index" to i, "name" to c.name, "time" to c.timeOffset)
-                } ?: emptyList()),
-            "eqEnabled" to eqEnabled,
-            "eqBands" to eqBands.map { it.toDouble() },
-            "eqPreamp" to eqPreamp.toDouble(),
-            "eqPresets" to
-                (0 until MediaPlayer.Equalizer.getPresetCount()).map {
-                    MediaPlayer.Equalizer.getPresetName(it)
-                },
-            "eqFrequencies" to
-                (0 until MediaPlayer.Equalizer.getBandCount()).map {
-                    MediaPlayer.Equalizer.getBandFrequency(it).toDouble()
-                },
-            "renderers" to renderers.map { mapOf("id" to it.key, "name" to it.value.displayName) },
-            "castName" to castName,
-            "completedUri" to prefs.getString("completedUri", null),
-            "mediaDetails" to mediaDetails,
-        )
+                } ?: emptyList()
+            result["eqPresets"] = eqPresetsCache
+            result["eqFrequencies"] = eqFrequenciesCache
+            result["mediaDetails"] = mediaDetails
+        }
+        return result
+    }
+
+    private fun savePosition() {
+        val position =
+            if (currentUri != null && currentUri == finishedUri) 0L
+            else player?.time?.coerceAtLeast(0) ?: prefs.getLong("position", 0)
+        val edit = prefs.edit().putLong("position", position)
+        currentUri?.let { edit.putLong("position:$it", position) }
+        edit.apply()
     }
 
     private fun save() {

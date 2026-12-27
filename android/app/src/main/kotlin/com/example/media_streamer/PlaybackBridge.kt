@@ -108,10 +108,14 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
                         PlaybackService.instance?.command("relocate", org.json.JSONObject(args))
                         result.success(null)
                     }
-                    "snapshot" ->
+                    "snapshot" -> {
+                        val knownQueueVersion = (args["queueVersion"] as? Number)?.toLong() ?: -1L
+                        val includeDetails = args["full"] as? Boolean ?: true
                         result.success(
-                            PlaybackService.instance?.snapshot() ?: PlaybackService.saved(activity)
+                            PlaybackService.instance?.snapshot(knownQueueVersion, includeDetails)
+                                ?: PlaybackService.saved(activity)
                         )
+                    }
                     "pip" -> {
                         enterPip()
                         result.success(null)

@@ -30,6 +30,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   String search = '', group = 'tracks';
   bool list = false, folders = true, favorites = false, descending = false;
   CatalogSort sort = CatalogSort.name;
+  List<MediaEntry>? _cachedItems;
+  List<MapEntry<String, List<MediaEntry>>>? _cachedGroups;
+  bool _dirty = true;
+
+  void _invalidate() => _dirty = true;
+
   @override
   void initState() {
     super.initState();
@@ -55,7 +61,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   }
 
   void _changed() {
+    _invalidate();
     if (mounted) setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(covariant MediaLibraryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.items != widget.items || oldWidget.audio != widget.audio) {
+      _invalidate();
+    }
   }
 
   @override
@@ -66,8 +81,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     super.dispose();
   }
 
-  List<MediaEntry> get _items => sortMedia(
-    (widget.items ?? catalog.items)
+  void _ensureComputed() {
+    if (!_dirty && _cachedItems != null) return;
+    final q = search.trim().toLowerCase();
+    final base = (widget.items ?? catalog.items)
         .map(
           (m) => _relocated.containsKey(m.uri)
               ? MediaEntry.fromMap({...m.toMap(), 'uri': _relocated[m.uri]})
@@ -76,23 +93,39 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         .where((m) => m.audio == widget.audio)
         .where((m) => !favorites || prefs.favorites.contains(m.uri))
         .where(
-          (m) => '${m.title} ${m.filename} ${m.artist} ${m.album}'
-              .toLowerCase()
-              .contains(search.toLowerCase()),
-        ),
-    sort,
-    descending: descending,
-  );
+          (m) =>
+              q.isEmpty ||
+              m.title.toLowerCase().contains(q) ||
+              m.filename.toLowerCase().contains(q) ||
+              m.artist.toLowerCase().contains(q) ||
+              m.album.toLowerCase().contains(q),
+        );
+    _cachedItems = sortMedia(base, sort, descending: descending);
+    final grouped =
+        widget.items == null && (widget.audio ? group != 'tracks' : folders);
+    _cachedGroups = grouped
+        ? groupMedia(
+            _cachedItems!,
+            widget.audio ? group : 'folder',
+          ).entries.toList(growable: false)
+        : const [];
+    _dirty = false;
+  }
+
+  List<MediaEntry> get _items {
+    _ensureComputed();
+    return _cachedItems!;
+  }
+
   List<MediaEntry> get _selection =>
       _items.where((m) => selected.contains(m.uri)).toList();
   @override
   Widget build(BuildContext context) {
-    final items = _items;
+    _ensureComputed();
+    final items = _cachedItems!;
     final grouped =
         widget.items == null && (widget.audio ? group != 'tracks' : folders);
-    final groups = grouped
-        ? groupMedia(items, widget.audio ? group : 'folder').entries.toList()
-        : <MapEntry<String, List<MediaEntry>>>[];
+    final groups = _cachedGroups!;
     return MediaScaffold(
       appBar: AppBar(
         title: Text(
@@ -182,7 +215,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
             child: TextField(
-              onChanged: (v) => setState(() => search = v),
+              onChanged: (v) => setState(() {
+                search = v;
+                _invalidate();
+              }),
               decoration: const InputDecoration(
                 prefixIcon: Icon(Icons.search),
                 hintText: 'Search your media',
@@ -208,7 +244,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                             }[g]!,
                           ),
                           selected: group == g,
-                          onSelected: (_) => setState(() => group = g),
+                          onSelected: (_) => setState(() {
+                            group = g;
+                            _invalidate();
+                          }),
                         ),
                       ),
                     )
@@ -255,6 +294,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                   : grouped
                   ? GridView.builder(
                       padding: const EdgeInsets.all(16),
+                      cacheExtent: 600,
+                      addAutomaticKeepAlives: false,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 320,
@@ -268,11 +309,15 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                   : list || widget.audio
                   ? ListView.builder(
                       padding: const EdgeInsets.only(bottom: 88),
+                      cacheExtent: 600,
+                      addAutomaticKeepAlives: false,
                       itemCount: items.length,
                       itemBuilder: (c, i) => _tile(items, i),
                     )
                   : GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+                      cacheExtent: 600,
+                      addAutomaticKeepAlives: false,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 340,
@@ -400,6 +445,17 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         ),
       );
     }
+    final mem = ThumbnailCache.peek(m.uri);
+    if (mem != null) {
+      return Image.memory(
+        mem,
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        cacheWidth: 320,
+        gaplessPlayback: true,
+      );
+    }
     return FutureBuilder(
       future: ThumbnailCache.get(m.uri),
       builder: (c, s) => s.data == null
@@ -418,6 +474,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
               width: double.infinity,
               height: double.infinity,
               fit: BoxFit.cover,
+              cacheWidth: 320,
               gaplessPlayback: true,
             ),
     );
@@ -629,6 +686,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                       'new': path,
                     });
                     _relocated[m.uri] = path;
+                    _invalidate();
                   }
                   await catalog.load(force: true);
                 } catch (e) {
@@ -666,7 +724,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       child: StatefulBuilder(
         builder: (c, set) {
           void update(VoidCallback change) {
-            setState(change);
+            setState(() {
+              change();
+              _invalidate();
+            });
             set(() {});
             prefs.settings({
               'libraryList': list,

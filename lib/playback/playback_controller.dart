@@ -12,16 +12,18 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, dynamic> state = {};
   bool pip = false, _busy = false, _foreground = true;
   Timer? _poller;
-  int _lastSave = 0, _pollTicks = 0;
+  int _lastSave = 0, _queueVersion = -1;
+  bool _disposed = false, _hasDetails = false;
   String? actionError;
-  Map<String, dynamic>? _queueState;
+  Object? _queueRaw;
   List<MediaEntry> _queueCache = const [];
   List<MediaEntry> get queue {
-    if (!identical(_queueState, state)) {
-      _queueCache = ((state['queue'] as List?) ?? [])
+    final raw = state['queue'];
+    if (!identical(_queueRaw, raw)) {
+      _queueCache = ((raw as List?) ?? [])
           .map((x) => MediaEntry.fromMap(x as Map))
           .toList(growable: false);
-      _queueState = state;
+      _queueRaw = raw;
     }
     return _queueCache;
   }
@@ -40,31 +42,108 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
       if (call.method == 'pipChanged') {
         pip = call.arguments == true;
         notifyListeners();
+        if (pip) _schedulePoll();
       }
     });
-    await refresh();
-    _poller = Timer.periodic(const Duration(milliseconds: 350), (_) {
-      _pollTicks++;
-      if ((_foreground || pip) && (visible || _pollTicks % 6 == 0)) {
-        unawaited(refresh());
+    await refresh(full: true);
+    _schedulePoll();
+  }
+
+  void _schedulePoll() {
+    _poller?.cancel();
+    if (_disposed || (!_foreground && !pip)) return;
+    final delay = (playing || state['buffering'] == true)
+        ? const Duration(milliseconds: 500)
+        : const Duration(milliseconds: 2000);
+    _poller = Timer(delay, () async {
+      if (_disposed) return;
+      if (_foreground || pip) {
+        await refresh();
       }
+      _schedulePoll();
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) unawaited(refresh());
+    if (_foreground) {
+      unawaited(refresh(full: true).then((_) => _schedulePoll()));
+    } else if (!pip) {
+      _poller?.cancel();
+    }
   }
 
-  Future<void> refresh() async {
+  bool _stateChanged(Map<String, dynamic> prev, Map<String, dynamic> next) {
+    const keys = [
+      'queueVersion',
+      'index',
+      'position',
+      'duration',
+      'playing',
+      'visible',
+      'buffering',
+      'error',
+      'rate',
+      'repeat',
+      'shuffle',
+      'volume',
+      'audioOnly',
+      'a',
+      'b',
+      'sleepUntil',
+      'castName',
+      'completedUri',
+    ];
+    for (final k in keys) {
+      if (prev[k] != next[k]) return true;
+    }
+    return !identical(prev['queue'], next['queue']);
+  }
+
+  Future<void> refresh({bool full = false}) async {
     if (_busy) return;
     _busy = true;
     try {
-      final m = await channel.invokeMapMethod<String, dynamic>('snapshot');
+      final wantFull = full || !_hasDetails;
+      final m = await channel.invokeMapMethod<String, dynamic>('snapshot', {
+        'queueVersion': _queueVersion,
+        'full': wantFull,
+      });
       if (m != null) {
-        state = m;
-        notifyListeners();
+        final merged = Map<String, dynamic>.from(m);
+        if (!merged.containsKey('queue') && state.containsKey('queue')) {
+          merged['queue'] = state['queue'];
+        }
+        if (!wantFull) {
+          for (final k in const [
+            'audioTracks',
+            'subtitleTracks',
+            'videoTracks',
+            'audioTrack',
+            'subtitleTrack',
+            'videoTrack',
+            'audioDelay',
+            'subtitleDelay',
+            'chapters',
+            'eqPresets',
+            'eqFrequencies',
+            'mediaDetails',
+          ]) {
+            if (!merged.containsKey(k) && state.containsKey(k)) {
+              merged[k] = state[k];
+            }
+          }
+        } else if (merged.containsKey('eqPresets')) {
+          _hasDetails = true;
+        }
+        final qv = (merged['queueVersion'] as num?)?.toInt();
+        if (qv != null) _queueVersion = qv;
+        final prev = state;
+        state = merged;
+        if (wantFull || _stateChanged(prev, merged)) {
+          notifyListeners();
+        }
       }
       if (visible &&
           duration > 0 &&
@@ -91,7 +170,8 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await channel.invokeMethod(name, args);
       actionError = null;
-      await refresh();
+      await refresh(full: true);
+      _schedulePoll();
     } catch (e) {
       actionError = e is PlatformException ? e.message : e.toString();
       notifyListeners();
@@ -126,6 +206,7 @@ class PlaybackController extends ChangeNotifier with WidgetsBindingObserver {
   });
   @override
   void dispose() {
+    _disposed = true;
     _poller?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();

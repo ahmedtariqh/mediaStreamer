@@ -354,6 +354,11 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                               ),
                             ),
                             IconButton(
+                              tooltip: 'Bookmark current time',
+                              onPressed: m == null ? null : () => _editBookmark(m),
+                              icon: const Icon(Icons.bookmark_add_outlined),
+                            ),
+                            IconButton(
                               tooltip: 'Playback queue',
                               onPressed: _queue,
                               icon: const Icon(Icons.queue_music),
@@ -437,32 +442,88 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                               Text(mediaTime(p.duration)),
                             ],
                           ),
-                          Slider(
-                            activeColor: Theme.of(context).colorScheme.primary,
-                            inactiveColor: Colors.white24,
-                            thumbColor: Theme.of(context).colorScheme.primary,
-                            value: p.duration > 0
-                                ? (_scrubMs ?? p.position)
-                                      .clamp(0, p.duration)
-                                      .toDouble()
-                                : 0,
-                            max: p.duration > 0 ? p.duration.toDouble() : 1,
-                            onChangeStart: p.duration > 0
-                                ? (_) {
-                                    _hide?.cancel();
-                                    setState(() => _scrubMs = p.position);
-                                  }
-                                : null,
-                            onChanged: p.duration > 0
-                                ? (v) => setState(() => _scrubMs = v.round())
-                                : null,
-                            onChangeEnd: p.duration > 0
-                                ? (v) {
-                                    _seek(v.round());
-                                    setState(() => _scrubMs = null);
-                                    _autoHide();
-                                  }
-                                : null,
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Slider(
+                                activeColor: Theme.of(context).colorScheme.primary,
+                                inactiveColor: Colors.white24,
+                                thumbColor: Theme.of(context).colorScheme.primary,
+                                value: p.duration > 0
+                                    ? (_scrubMs ?? p.position)
+                                          .clamp(0, p.duration)
+                                          .toDouble()
+                                    : 0,
+                                max: p.duration > 0 ? p.duration.toDouble() : 1,
+                                onChangeStart: p.duration > 0
+                                    ? (_) {
+                                        _hide?.cancel();
+                                        setState(() => _scrubMs = p.position);
+                                      }
+                                    : null,
+                                onChanged: p.duration > 0
+                                    ? (v) => setState(() => _scrubMs = v.round())
+                                    : null,
+                                onChangeEnd: p.duration > 0
+                                    ? (v) {
+                                        _seek(v.round());
+                                        setState(() => _scrubMs = null);
+                                        _autoHide();
+                                      }
+                                    : null,
+                              ),
+                              if (m != null && p.duration > 0)
+                                ListenableBuilder(
+                                  listenable: prefs,
+                                  builder: (c, _) {
+                                    final marks = prefs.bookmarks[m.uri];
+                                    if (marks == null || marks.isEmpty) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return IgnorePointer(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 24,
+                                        ),
+                                        child: LayoutBuilder(
+                                          builder: (c, constraints) {
+                                            final width = constraints.maxWidth;
+                                            return SizedBox(
+                                              height: 16,
+                                              width: width,
+                                              child: Stack(
+                                                children: [
+                                                  for (final mark in marks)
+                                                    Positioned(
+                                                      left:
+                                                          (((mark['position']
+                                                                          as num?)
+                                                                      ?.toDouble() ??
+                                                                  0) /
+                                                              p.duration)
+                                                              .clamp(0.0, 1.0) *
+                                                          (width - 4),
+                                                      top: 3,
+                                                      child: Container(
+                                                        width: 4,
+                                                        height: 10,
+                                                        decoration: BoxDecoration(
+                                                          color: Colors.amberAccent,
+                                                          borderRadius:
+                                                              BorderRadius.circular(2),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
                           ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -962,6 +1023,118 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     );
   }
 
+  Future<void> _editBookmark(MediaEntry m, {int? editIndex}) async {
+    _hide?.cancel();
+    final existing = editIndex != null
+        ? prefs.bookmarks[m.uri]?.elementAtOrNull(editIndex)
+        : null;
+    final pos = existing != null
+        ? (existing['position'] as num).toInt()
+        : p.position;
+    final wasPlaying = editIndex == null && p.playing;
+    if (wasPlaying) await _cmd('pause');
+
+    final titleCtrl = TextEditingController(
+      text: existing != null
+          ? existing['title'].toString()
+          : 'Bookmark at ${mediaTime(pos)}',
+    );
+    final noteCtrl = TextEditingController(
+      text: existing != null ? (existing['note'] ?? '').toString() : '',
+    );
+
+    if (!mounted) {
+      titleCtrl.dispose();
+      noteCtrl.dispose();
+      return;
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.bookmark_add, color: Colors.amberAccent, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                editIndex == null ? 'Add Bookmark' : 'Edit Bookmark',
+              ),
+            ),
+            Chip(
+              label: Text(mediaTime(pos)),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Title',
+                  hintText: 'Short label for this moment',
+                ),
+                textInputAction: TextInputAction.next,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                autofocus: true,
+                maxLines: 4,
+                minLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Custom note',
+                  hintText: 'Write your thoughts, key quote, or reminder…',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved == true) {
+      final title = titleCtrl.text.trim().isEmpty
+          ? 'Bookmark at ${mediaTime(pos)}'
+          : titleCtrl.text.trim();
+      final note = noteCtrl.text.trim();
+      if (editIndex != null) {
+        await prefs.updateBookmark(m.uri, editIndex, title: title, note: note);
+        if (mounted) _flash('Bookmark updated');
+      } else {
+        await prefs.bookmark(
+          m.uri,
+          pos,
+          title,
+          note: note,
+          mediaTitle: m.title,
+        );
+        if (mounted) _flash('Bookmarked ${mediaTime(pos)}');
+      }
+    }
+
+    if (wasPlaying && mounted) await _cmd('play');
+    if (mounted) _autoHide();
+    Future<void>.delayed(const Duration(seconds: 1), () {
+      titleCtrl.dispose();
+      noteCtrl.dispose();
+    });
+  }
+
   Future<void> _bookmarks() async {
     final m = p.current;
     if (m == null) return;
@@ -969,38 +1142,92 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
       'Bookmarks',
       ListenableBuilder(
         listenable: prefs,
-        builder: (c, _) => Column(
-          children: [
-            FilledButton.icon(
-              onPressed: () async {
-                final pos = p.position;
-                final name = await LibraryActions.text(
-                  c,
-                  'Bookmark name',
-                  initial: mediaTime(pos),
-                );
-                if (name != null) await prefs.bookmark(m.uri, pos, name);
-              },
-              icon: const Icon(Icons.add),
-              label: const Text('Add current time'),
-            ),
-            ...(prefs.bookmarks[m.uri] ?? []).asMap().entries.map(
-              (e) => ListTile(
-                title: Text(e.value['title'].toString()),
-                subtitle: Text(mediaTime(e.value['position'] as int)),
-                onTap: () {
-                  _seek(e.value['position'] as int);
-                  Navigator.pop(c);
-                },
-                trailing: IconButton(
-                  tooltip: 'Delete bookmark',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => prefs.removeBookmark(m.uri, e.key),
-                ),
+        builder: (c, _) {
+          final marks = prefs.bookmarks[m.uri] ?? [];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton.icon(
+                onPressed: () => _editBookmark(m),
+                icon: const Icon(Icons.bookmark_add_outlined),
+                label: Text('Add bookmark at ${mediaTime(p.position)}'),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(height: 12),
+              if (marks.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text(
+                    'No bookmarks for this media yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
+              ...marks.asMap().entries.map((e) {
+                final pos = (e.value['position'] as num).toInt();
+                final note = (e.value['note'] ?? '').toString();
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  leading: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.amberAccent.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      mediaTime(pos),
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    e.value['title'].toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: note.isNotEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            note,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white70),
+                          ),
+                        )
+                      : null,
+                  onTap: () {
+                    _seek(pos);
+                    Navigator.pop(c);
+                  },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Edit bookmark',
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        onPressed: () => _editBookmark(m, editIndex: e.key),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete bookmark',
+                        icon: const Icon(Icons.delete_outline, size: 20),
+                        onPressed: () => prefs.removeBookmark(m.uri, e.key),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          );
+        },
       ),
     );
   }

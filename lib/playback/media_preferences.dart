@@ -61,16 +61,48 @@ class MediaPreferences extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> bookmark(String uri, int position, String title) async {
-    (bookmarks[uri] ??= []).add({'position': position, 'title': title});
+  Future<void> bookmark(
+    String uri,
+    int position,
+    String title, {
+    String note = '',
+    String? mediaTitle,
+  }) async {
+    (bookmarks[uri] ??= []).add({
+      'position': position,
+      'title': title,
+      'note': note,
+      if (mediaTitle != null && mediaTitle.isNotEmpty) 'mediaTitle': mediaTitle,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
     bookmarks[uri]!.sort(
       (a, b) => (a['position'] as int).compareTo(b['position'] as int),
     );
     await saveBookmarks();
   }
 
+  Future<void> updateBookmark(
+    String uri,
+    int i, {
+    required String title,
+    required String note,
+  }) async {
+    final list = bookmarks[uri];
+    if (list == null || i < 0 || i >= list.length) return;
+    list[i] = {
+      ...list[i],
+      'title': title,
+      'note': note,
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    await saveBookmarks();
+  }
+
   Future<void> removeBookmark(String uri, int i) async {
-    bookmarks[uri]?.removeAt(i);
+    final list = bookmarks[uri];
+    if (list == null || i < 0 || i >= list.length) return;
+    list.removeAt(i);
+    if (list.isEmpty) bookmarks.remove(uri);
     await saveBookmarks();
   }
 
