@@ -117,6 +117,12 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
                                 ?: PlaybackService.saved(activity)
                         )
                     }
+                    "surfaceVisible" -> {
+                        val show = args["value"] != false
+                        VideoSurface.layout?.visibility =
+                            if (show) View.VISIBLE else View.GONE
+                        result.success(null)
+                    }
                     "pip" -> {
                         enterPip()
                         result.success(null)
