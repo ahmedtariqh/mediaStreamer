@@ -105,6 +105,7 @@ class PlaybackService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val diskIo = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("vlc_playback", MODE_PRIVATE) }
     private var vlc: LibVLC? = null
     private var player: MediaPlayer? = null
@@ -387,6 +388,12 @@ class PlaybackService : Service() {
                     updateNotification()
                 }
                 MediaPlayer.Event.Buffering -> buffering = event.buffering < 100
+                MediaPlayer.Event.Vout -> {
+                    if (event.voutCount > 0) buffering = false
+                }
+                MediaPlayer.Event.TimeChanged -> {
+                    if (buffering) buffering = false
+                }
                 MediaPlayer.Event.Paused -> updateNotification()
                 MediaPlayer.Event.EndReached -> {
                     finishedUri = currentUri
@@ -414,11 +421,15 @@ class PlaybackService : Service() {
     }
 
     fun bind(layout: VLCVideoLayout?) {
-        player?.let { if (it.vlcVout.areViewsAttached()) it.detachViews() }
+        val p = player
+        if (layout != null && surface === layout && p?.vlcVout?.areViewsAttached() == true) {
+            return
+        }
+        p?.let { if (it.vlcVout.areViewsAttached()) it.detachViews() }
         surface = layout
-        if (layout == null) player?.setVideoTrackEnabled(!audioOnly && castName != null)
+        if (layout == null) p?.setVideoTrackEnabled(!audioOnly && castName != null)
         if (layout != null)
-            player?.let {
+            p?.let {
                 it.attachViews(layout, null, true, false)
                 it.setVideoTrackEnabled(!audioOnly)
             }
@@ -452,25 +463,34 @@ class PlaybackService : Service() {
                 descriptor = fd
                 Media(vlc!!, fd.fileDescriptor)
             } else Media(vlc!!, parsed)
+        val targetResume =
+            if (prefs.getBoolean("resume", true)) prefs.getLong("position:$uri", legacyPosition)
+            else 0L
         try {
             val hardware = prefs.getString("hardware", "auto") ?: "auto"
             media.setHWDecoderEnabled(hardware != "software", hardware == "hardware")
             if (parsed.scheme == "file" || parsed.scheme == "content") {
-                media.addOption(":file-caching=300")
+                media.addOption(":file-caching=150")
+                media.addOption(":clock-jitter=0")
+                media.addOption(":clock-synchro=0")
+            } else {
+                media.addOption(":network-caching=${prefs.getInt("networkCaching", 1500)}")
             }
-            media.addOption(":network-caching=${prefs.getInt("networkCaching", 1500)}")
+            if (targetResume > 1000L) {
+                media.addOption(":start-time=${targetResume / 1000.0}")
+                resumeAt = 0L
+            } else {
+                resumeAt = targetResume
+            }
             p.media = media
         } finally {
             media.release()
         }
-        resumeAt =
-            if (prefs.getBoolean("resume", true)) prefs.getLong("position:$uri", legacyPosition)
-            else 0
-        p.setVideoTrackEnabled(!audioOnly && surface != null)
+        p.setVideoTrackEnabled(!audioOnly)
         installListener(p)
         visible = true
         play()
-        save()
+        saveAsync()
     }
 
     private fun requestFocus(): Boolean {
@@ -858,6 +878,31 @@ class PlaybackService : Service() {
             result["mediaDetails"] = mediaDetails
         }
         return result
+    }
+
+    private fun saveAsync() {
+        val queueCopy = ArrayList(queue)
+        val snapIndex = index
+        val snapRepeat = repeat
+        val snapShuffle = shuffle
+        val snapVisible = visible
+        val snapUri = currentUri
+        val position =
+            if (snapUri != null && snapUri == finishedUri) 0L
+            else player?.time?.coerceAtLeast(0) ?: prefs.getLong("position", 0)
+        diskIo.execute {
+            val edit =
+                prefs
+                    .edit()
+                    .putString("queue", JSONArray(queueCopy).toString())
+                    .putInt("index", snapIndex)
+                    .putString("repeat", snapRepeat)
+                    .putBoolean("shuffle", snapShuffle)
+                    .putBoolean("visible", snapVisible)
+                    .putLong("position", position)
+            snapUri?.let { edit.putLong("position:$it", position) }
+            edit.apply()
+        }
     }
 
     private fun savePosition() {

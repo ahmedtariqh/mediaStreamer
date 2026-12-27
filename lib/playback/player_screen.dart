@@ -229,13 +229,21 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                 },
                 onDoubleTapDown: !_locked && prefs.controls['gestures'] == true
                     ? (details) {
-                        final forward =
-                            details.localPosition.dx >
-                            MediaQuery.sizeOf(context).width / 2;
-                        final seconds = (prefs.controls['skipSeconds'] as num)
-                            .toInt();
-                        _seek(p.position + (forward ? 1 : -1) * seconds * 1000);
-                        _flash('${forward ? '+' : '−'}${seconds}s');
+                        final width = MediaQuery.sizeOf(context).width;
+                        final dx = details.globalPosition.dx;
+                        if (dx >= width / 3 && dx <= width * 2 / 3) {
+                          final wasPlaying = p.playing;
+                          _cmd('toggle');
+                          _flash(wasPlaying ? 'Paused' : 'Playing');
+                        } else {
+                          final forward = dx > width * 2 / 3;
+                          final seconds =
+                              (prefs.controls['skipSeconds'] as num).toInt();
+                          _seek(
+                            p.position + (forward ? 1 : -1) * seconds * 1000,
+                          );
+                          _flash('${forward ? '+' : '−'}${seconds}s');
+                        }
                       }
                     : null,
                 onHorizontalDragStart:
@@ -268,7 +276,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                 onVerticalDragUpdate:
                     !_locked && prefs.controls['gestures'] == true
                     ? (d) {
-                        if (d.localPosition.dx <
+                        if (d.globalPosition.dx <
                             MediaQuery.sizeOf(context).width / 2) {
                           _brightness = (_brightness - d.delta.dy / 250).clamp(
                             .01,
