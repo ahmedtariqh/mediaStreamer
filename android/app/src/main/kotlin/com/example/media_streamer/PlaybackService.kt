@@ -317,10 +317,6 @@ class PlaybackService : Service() {
                 arrayListOf(
                     "--audio-time-stretch",
                     "--no-video-title-show",
-                    "--file-caching=1000",
-                    "--drop-late-frames",
-                    "--skip-frames",
-                    "--avcodec-fast",
                     "--network-caching=${prefs.getInt("networkCaching", 1500)}",
                 ),
             )
