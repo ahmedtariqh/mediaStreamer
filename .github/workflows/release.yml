@@ -35,10 +35,6 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-      - name: Native regression tests
-        working-directory: android
-        run: ./gradlew :app:testReleaseUnitTest -Ptarget-platform=android-arm64 -Psplit-per-abi=true --max-workers=1
-
       - name: Decode release keystore (if configured)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -61,6 +57,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: flutter build apk --release
+
+      - name: Native regression tests
+        working-directory: android
+        run: ./gradlew :app:testReleaseUnitTest -Ptarget-platform=android-arm64 -Psplit-per-abi=true --max-workers=1
 
       - name: Prepare release assets and SHA-256 checksums
         env:
