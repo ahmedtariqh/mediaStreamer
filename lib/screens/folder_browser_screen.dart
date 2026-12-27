@@ -14,10 +14,12 @@ import 'stream_screen.dart';
 /// A drill-down folder browser for the phone's filesystem.
 class FolderBrowserScreen extends StatefulWidget {
   final String initialPath;
+  final bool isActive;
 
   const FolderBrowserScreen({
     super.key,
     this.initialPath = '/storage/emulated/0',
+    this.isActive = true,
   });
 
   @override
@@ -114,8 +116,25 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final atRoot =
+        _currentPath == widget.initialPath ||
+        _currentPath == '/storage/emulated/0';
 
-    return MediaScaffold(
+    return PopScope(
+      canPop: !widget.isActive || (!_isSearching && atRoot),
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_isSearching) {
+          setState(() {
+            _isSearching = false;
+            _searchQuery = '';
+            _searchController.clear();
+          });
+        } else {
+          _goUp();
+        }
+      },
+      child: MediaScaffold(
       appBar: AppBar(
         title: _isSearching
             ? TextField(
@@ -174,6 +193,7 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 

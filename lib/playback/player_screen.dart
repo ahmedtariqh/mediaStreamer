@@ -1101,7 +1101,10 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
       return;
     }
 
-    final saved = await showDialog<bool>(
+    await _setSurfaceVisible(false);
+    bool? saved;
+    try {
+      saved = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         title: Row(
@@ -1158,6 +1161,9 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
         ],
       ),
     );
+    } finally {
+      await _setSurfaceVisible(true);
+    }
 
     if (saved == true) {
       final title = titleCtrl.text.trim().isEmpty
@@ -1519,9 +1525,20 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     );
   }
 
+  Future<void> _setSurfaceVisible(bool visible) async {
+    try {
+      await PlaybackController.channel.invokeMethod('surfaceVisible', {
+        'value': visible,
+      });
+    } catch (_) {}
+  }
+
   Future<void> _notes(MediaEntry m) async {
     final ctrl = TextEditingController();
-    final result = await showDialog<String>(
+    await _setSurfaceVisible(false);
+    String? result;
+    try {
+      result = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Finish watching'),
@@ -1558,6 +1575,9 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
         ],
       ),
     );
+    } finally {
+      await _setSurfaceVisible(true);
+    }
     if (result == null) {
       Future<void>.delayed(const Duration(seconds: 1), ctrl.dispose);
       return;

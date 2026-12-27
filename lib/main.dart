@@ -306,7 +306,7 @@ class _MainNavigationState extends State<MainNavigation> {
           else
             const SizedBox.shrink(),
           if (_visitedTabs.contains(3))
-            const FolderBrowserScreen()
+            FolderBrowserScreen(isActive: _currentIndex == 3)
           else
             const SizedBox.shrink(),
           if (_visitedTabs.contains(4))
