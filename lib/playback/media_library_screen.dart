@@ -294,7 +294,6 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                   : grouped
                   ? GridView.builder(
                       padding: const EdgeInsets.all(16),
-                      cacheExtent: 600,
                       addAutomaticKeepAlives: false,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -309,14 +308,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                   : list || widget.audio
                   ? ListView.builder(
                       padding: const EdgeInsets.only(bottom: 88),
-                      cacheExtent: 600,
                       addAutomaticKeepAlives: false,
                       itemCount: items.length,
                       itemBuilder: (c, i) => _tile(items, i),
                     )
                   : GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
-                      cacheExtent: 600,
                       addAutomaticKeepAlives: false,
                       gridDelegate:
                           const SliverGridDelegateWithMaxCrossAxisExtent(
