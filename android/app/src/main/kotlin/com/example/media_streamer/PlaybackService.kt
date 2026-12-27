@@ -849,7 +849,7 @@ class PlaybackService : Service() {
             result["chapters"] =
                 chapters?.mapIndexed { i, c ->
                     mapOf("index" to i, "name" to c.name, "time" to c.timeOffset)
-                } ?: emptyList()
+                } ?: emptyList<Map<String, Any?>>()
             result["eqPresets"] = eqPresetsCache
             result["eqFrequencies"] = eqFrequenciesCache
             result["mediaDetails"] = mediaDetails
