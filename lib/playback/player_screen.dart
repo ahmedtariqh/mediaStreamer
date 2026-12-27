@@ -15,7 +15,13 @@ import 'playback_controller.dart';
 class MediaPlayerScreen extends StatefulWidget {
   final List<MediaEntry>? items;
   final int startIndex;
-  const MediaPlayerScreen({super.key, this.items, this.startIndex = 0});
+  final bool shuffle;
+  const MediaPlayerScreen({
+    super.key,
+    this.items,
+    this.startIndex = 0,
+    this.shuffle = false,
+  });
   @override
   State<MediaPlayerScreen> createState() => _MediaPlayerScreenState();
 }
@@ -43,7 +49,11 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (widget.items != null && mounted) {
         try {
-          await p.open(widget.items!, index: widget.startIndex);
+          await p.open(
+            widget.items!,
+            index: widget.startIndex,
+            shuffle: widget.shuffle,
+          );
         } catch (e) {
           if (mounted) LibraryActions.error(context, e);
         } finally {
@@ -202,7 +212,12 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                 ),
               ),
             if (!p.pip)
-              GestureDetector(
+              Positioned.fill(
+                left: 32,
+                right: 32,
+                top: 28,
+                bottom: 36,
+                child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: () {
                   if (_locked) {
@@ -288,6 +303,7 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                     ? (_) => _cmd('temporaryRate', {'rate': _oldRate})
                     : null,
               ),
+              ),
             if (_hint != null && !p.pip)
               Center(
                 child: Card(
@@ -371,11 +387,40 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                           ],
                         ),
                         Padding(
-                          padding: const EdgeInsets.only(left: 16, top: 8),
-                          child: ActionChip(
-                            avatar: const Icon(Icons.speed, size: 20),
-                            label: Text('${p.rate.toStringAsFixed(2)}×'),
-                            onPressed: _speed,
+                          padding: const EdgeInsets.only(
+                            left: 16,
+                            right: 16,
+                            top: 8,
+                          ),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ActionChip(
+                                avatar: const Icon(Icons.speed, size: 20),
+                                label: Text('${p.rate.toStringAsFixed(2)}×'),
+                                onPressed: _speed,
+                              ),
+                              if (m != null)
+                                ListenableBuilder(
+                                  listenable: prefs,
+                                  builder: (c, _) {
+                                    final count =
+                                        prefs.bookmarks[m.uri]?.length ?? 0;
+                                    return ActionChip(
+                                      avatar: Icon(
+                                        Icons.bookmarks_outlined,
+                                        size: 18,
+                                        color: count > 0
+                                            ? Colors.amberAccent
+                                            : null,
+                                      ),
+                                      label: Text('Bookmarks ($count)'),
+                                      onPressed: _bookmarks,
+                                    );
+                                  },
+                                ),
+                            ],
                           ),
                         ),
                       ],
@@ -408,14 +453,14 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                       colors: [Colors.transparent, Colors.black],
                     ),
                   ),
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Column(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      24 + MediaQuery.viewPaddingOf(context).left,
+                      10,
+                      24 + MediaQuery.viewPaddingOf(context).right,
+                      20 + MediaQuery.viewPaddingOf(context).bottom,
+                    ),
+                    child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (audio)
@@ -595,7 +640,6 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
                     ),
                   ),
                 ),
-              ),
           ],
         ),
       ),

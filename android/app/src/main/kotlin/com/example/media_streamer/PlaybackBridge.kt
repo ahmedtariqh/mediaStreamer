@@ -40,6 +40,7 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
                     object : PlatformView {
                         private val layout =
                             VLCVideoLayout(context).also {
+                                it.setBackgroundColor(android.graphics.Color.BLACK)
                                 VideoSurface.layout = it
                                 PlaybackService.instance?.bind(it)
                             }

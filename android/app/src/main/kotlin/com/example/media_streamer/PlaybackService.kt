@@ -426,7 +426,7 @@ class PlaybackService : Service() {
 
     private fun open(newIndex: Int, legacyPosition: Long = 0) {
         if (queue.isEmpty()) return
-        save()
+        savePosition()
         index = newIndex.coerceIn(0, queue.lastIndex)
         val item = queue[index]
         val uri = item.getString("uri")
@@ -455,6 +455,9 @@ class PlaybackService : Service() {
         try {
             val hardware = prefs.getString("hardware", "auto") ?: "auto"
             media.setHWDecoderEnabled(hardware != "software", hardware == "hardware")
+            if (parsed.scheme == "file" || parsed.scheme == "content") {
+                media.addOption(":file-caching=300")
+            }
             media.addOption(":network-caching=${prefs.getInt("networkCaching", 1500)}")
             p.media = media
         } finally {

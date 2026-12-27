@@ -60,21 +60,17 @@ class LibraryActions {
     bool shuffle = false,
   }) async {
     if (items.isEmpty) return;
-    try {
-      await PlaybackController.instance.open(
-        items,
-        index: index,
-        shuffle: shuffle,
-      );
-      if (c.mounted) {
-        await Navigator.push(
-          c,
-          MaterialPageRoute(builder: (_) => const MediaPlayerScreen()),
-        );
-      }
-    } catch (e) {
-      if (c.mounted) error(c, e);
-    }
+    if (!c.mounted) return;
+    await Navigator.push(
+      c,
+      MaterialPageRoute(
+        builder: (_) => MediaPlayerScreen(
+          items: items,
+          startIndex: index,
+          shuffle: shuffle,
+        ),
+      ),
+    );
   }
 
   static Future<void> savePlaylist(
