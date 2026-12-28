@@ -28,6 +28,8 @@ class PlaybackService : Service() {
         const val CHANNEL = "media_playback"
         const val NOTIFICATION = 7901
         private val pendingCommands = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+        private val releaseExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        @Volatile private var pendingRelease: java.util.concurrent.Future<*>? = null
 
         fun send(context: Context, method: String, args: Map<*, *> = emptyMap<Any, Any>()) {
             instance
@@ -126,8 +128,10 @@ class PlaybackService : Service() {
     }
     private val history = mutableListOf<Int>()
     private var index = 0
-    private var stopping = false
+    internal var stopping = false
+        private set
     private var destroyed = false
+    private var userDisabledAudioTrack = false
     private var generation = 0
     private var finishedUri: String? = null
     private var mediaDetails: List<Map<String, Any?>> = emptyList()
@@ -312,6 +316,13 @@ class PlaybackService : Service() {
         player?.let {
             return it
         }
+        val previousRelease = pendingRelease
+        if (previousRelease != null) {
+            try {
+                previousRelease.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {}
+            if (pendingRelease === previousRelease) pendingRelease = null
+        }
         val engine =
             LibVLC(
                 this,
@@ -378,6 +389,10 @@ class PlaybackService : Service() {
                 MediaPlayer.Event.Playing -> {
                     buffering = false
                     error = null
+                    p.setVolume(prefs.getInt("volume", 100).coerceIn(0, 200))
+                    if (!userDisabledAudioTrack && p.audioTracksCount > 0 && p.audioTrack == -1) {
+                        p.audioTracks?.firstOrNull { it.id != -1 }?.let { p.setAudioTrack(it.id) }
+                    }
                     if (p.videoTracksCount == 0 && p.audioTracksCount > 0) audioOnly = true
                     if (resumeAt > 0) {
                         p.setTime(resumeAt)
@@ -430,7 +445,7 @@ class PlaybackService : Service() {
         if (layout == null) p?.setVideoTrackEnabled(!audioOnly && castName != null)
         if (layout != null)
             p?.let {
-                it.attachViews(layout, null, true, false)
+                it.attachViews(layout, null, true, true)
                 it.setVideoTrackEnabled(!audioOnly)
             }
     }
@@ -453,6 +468,7 @@ class PlaybackService : Service() {
         error = null
         a = -1
         b = -1
+        userDisabledAudioTrack = false
         audioOnly = item.optBoolean("audio", false)
         val parsed = if (uri.startsWith("/")) Uri.fromFile(java.io.File(uri)) else Uri.parse(uri)
         val media =
@@ -470,18 +486,11 @@ class PlaybackService : Service() {
             val hardware = prefs.getString("hardware", "auto") ?: "auto"
             media.setHWDecoderEnabled(hardware != "software", hardware == "hardware")
             if (parsed.scheme == "file" || parsed.scheme == "content") {
-                media.addOption(":file-caching=150")
-                media.addOption(":clock-jitter=0")
-                media.addOption(":clock-synchro=0")
+                media.addOption(":file-caching=300")
             } else {
                 media.addOption(":network-caching=${prefs.getInt("networkCaching", 1500)}")
             }
-            if (targetResume > 1000L) {
-                media.addOption(":start-time=${targetResume / 1000.0}")
-                resumeAt = 0L
-            } else {
-                resumeAt = targetResume
-            }
+            resumeAt = targetResume
             p.media = media
         } finally {
             media.release()
@@ -528,7 +537,9 @@ class PlaybackService : Service() {
             return
         }
         visible = true
-        ensureEngine().play()
+        val p = ensureEngine()
+        p.setVolume(prefs.getInt("volume", 100).coerceIn(0, 200))
+        p.play()
         if (wake == null)
             wake =
                 (getSystemService(POWER_SERVICE) as PowerManager)
@@ -666,7 +677,11 @@ class PlaybackService : Service() {
                 }
             "track" ->
                 when (args.getString("type")) {
-                    "audio" -> player?.setAudioTrack(args.getInt("id"))
+                    "audio" -> {
+                        val trackId = args.getInt("id")
+                        userDisabledAudioTrack = trackId == -1
+                        player?.setAudioTrack(trackId)
+                    }
                     "subtitle" -> player?.setSpuTrack(args.getInt("id"))
                     "video" -> player?.setVideoTrack(args.getInt("id"))
                 }
@@ -1009,9 +1024,10 @@ class PlaybackService : Service() {
 
     private fun stopPlayback() {
         stopping = true
-        pause()
         visible = false
-        save()
+        pause()
+        player?.stop()
+        currentUri = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -1023,7 +1039,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         destroyed = true
-        save()
+        if (!stopping) save()
         main.removeCallbacksAndMessages(null)
         stopDiscovery()
         renderers.values.forEach { it.release() }
@@ -1042,14 +1058,22 @@ class PlaybackService : Service() {
         descriptor = null
         vlc = null
         if (instance === this) instance = null
-        java.util.concurrent.Executors.newSingleThreadExecutor().apply {
-            execute {
-                p?.stop()
-                fd?.close()
-                p?.release()
-                engine?.release()
-            }
-            shutdown()
+        if (p != null || fd != null || engine != null) {
+            pendingRelease =
+                releaseExecutor.submit {
+                    try {
+                        p?.stop()
+                    } catch (_: Exception) {}
+                    try {
+                        fd?.close()
+                    } catch (_: Exception) {}
+                    try {
+                        p?.release()
+                    } catch (_: Exception) {}
+                    try {
+                        engine?.release()
+                    } catch (_: Exception) {}
+                }
         }
         super.onDestroy()
     }

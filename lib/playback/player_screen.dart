@@ -655,13 +655,14 @@ class _MediaPlayerScreenState extends State<MediaPlayerScreen> {
   }
 
   Future<void> _rotate() async {
-    _landscape = !_landscape;
+    _landscape = MediaQuery.orientationOf(context) != Orientation.landscape;
     await SystemChrome.setPreferredOrientations(
       _landscape
           ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
           : [DeviceOrientation.portraitUp],
     );
-    _show();
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    if (mounted) _show();
   }
 
   Future<void> _sheet(String title, Widget content) async {
@@ -1736,7 +1737,7 @@ class _VlcSurface extends StatelessWidget {
       hitTestBehavior: PlatformViewHitTestBehavior.transparent,
     ),
     onCreatePlatformView: (params) =>
-        PlatformViewsService.initSurfaceAndroidView(
+        PlatformViewsService.initExpensiveAndroidView(
             id: params.id,
             viewType: 'mediastreamer/vlc',
             layoutDirection: TextDirection.ltr,
