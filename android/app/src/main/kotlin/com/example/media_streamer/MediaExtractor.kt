@@ -6,6 +6,7 @@ import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -26,9 +27,17 @@ object MediaExtractor {
         initialized = true
     }
 
-    fun request(url: String): YoutubeDLRequest = YoutubeDLRequest(requireUrl(url)).apply {
+    fun cacheDir(context: Context): File = File(context.applicationContext.cacheDir, "yt-dlp").apply { mkdirs() }
+
+    fun clearCache(context: Context) {
+        File(context.applicationContext.cacheDir, "yt-dlp").deleteRecursively()
+    }
+
+    fun request(url: String, context: Context? = null): YoutubeDLRequest = YoutubeDLRequest(requireUrl(url)).apply {
         addOption("--no-playlist")
         addOption("--no-warnings")
+        addOption("--remote-components", "ejs:github")
+        if (context != null) addOption("--cache-dir", cacheDir(context).absolutePath)
         addOption("--socket-timeout", 20)
         addOption("--retries", 3)
         addOption("--fragment-retries", 3)
@@ -37,7 +46,7 @@ object MediaExtractor {
 
     fun extract(context: Context, url: String): Map<String, Any> {
         initialize(context)
-        val request = request(url).apply {
+        val request = request(url, context).apply {
             addOption("--dump-single-json")
             addOption("--skip-download")
         }

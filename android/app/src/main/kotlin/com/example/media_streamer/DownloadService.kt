@@ -96,8 +96,9 @@ class DownloadService : Service() {
         if (!DownloadStore.tryStart(id)) return
         val directory = DownloadPublisher.staging(this, id)
         check(directory.isDirectory || directory.mkdirs()) { "Could not create download directory." }
-        val request = MediaExtractor.request(task.url).apply {
+        fun buildRequest(forceIpv4: Boolean = false) = MediaExtractor.request(task.url, this).apply {
             MediaExtractor.configureFormat(this, task.format)
+            if (forceIpv4) addOption("--force-ipv4")
             addOption("--continue")
             addOption("--newline")
             addOption("--no-simulate")
@@ -115,7 +116,7 @@ class DownloadService : Service() {
         }
         try {
             var lastUpdate = 0L
-            val response = YoutubeDL.getInstance().execute(request, id) { _, _, line ->
+            val onOutput: (Float, Long, String) -> Unit = { _, _, line ->
                 val now = System.currentTimeMillis()
                 if (now - lastUpdate >= 500 && line.startsWith("MS_PROGRESS:")) {
                     lastUpdate = now
@@ -127,6 +128,20 @@ class DownloadService : Service() {
                         it.progress = if (it.totalBytes > 0) (it.downloadedBytes.toDouble() / it.totalBytes).coerceIn(0.0, 0.99) else 0.0
                     }
                     updateNotification(task)
+                }
+            }
+            val response = try {
+                YoutubeDL.getInstance().execute(buildRequest(), id, onOutput)
+            } catch (firstError: Exception) {
+                val msg = firstError.message.orEmpty()
+                if ((msg.contains("403") || msg.contains("Forbidden", true)) &&
+                    DownloadStore.get(id)?.status == "downloading"
+                ) {
+                    MediaExtractor.clearCache(this)
+                    ExtractorUpdater.check(this, force = true)
+                    YoutubeDL.getInstance().execute(buildRequest(forceIpv4 = true), id, onOutput)
+                } else {
+                    throw firstError
                 }
             }
             // Only accept a completed file reported by yt-dlp inside this task's

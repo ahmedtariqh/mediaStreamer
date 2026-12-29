@@ -59,4 +59,8 @@ class MediaExtractorTest {
         MediaExtractor.configureFormat(YoutubeDLRequest("https://example.com/video"), "--exec=bad")
     }
     @Test(expected = IllegalArgumentException::class) fun rejectsNonWebShares() { MediaExtractor.requireUrl("file:///private/file") }
+    @Test fun requestsEnableRemoteEjsChallengeSolver() {
+        val request = MediaExtractor.request("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        assertEquals("ejs:github", request.getOption("--remote-components"))
+    }
 }
