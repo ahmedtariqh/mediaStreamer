@@ -21,6 +21,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Future<void> _loadHistory() async {
     final history = await BrowserStateService.getHistory();
+    if (!mounted) return;
     setState(() {
       _history = history;
       _isLoading = false;

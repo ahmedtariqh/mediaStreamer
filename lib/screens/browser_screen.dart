@@ -50,6 +50,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   bool _initialized = false;
   bool _isBookmarked = false;
   bool _showFindBar = false;
+  bool _isFullscreen = false;
 
   // Settings (persisted)
   bool _adBlockEnabled = true;
@@ -193,6 +194,7 @@ class _BrowserScreenState extends State<BrowserScreen>
         supportMultipleWindows: true,
         useShouldOverrideUrlLoading: true,
         useShouldInterceptRequest: true,
+        useOnDownloadStart: true,
         mediaPlaybackRequiresUserGesture: false,
         allowsInlineMediaPlayback: true,
         domStorageEnabled: true,
@@ -255,6 +257,13 @@ class _BrowserScreenState extends State<BrowserScreen>
   void _closeTab(String id) {
     final idx = _tabs.indexWhere((t) => t.state.id == id);
     if (idx == -1) return;
+    final closing = _tabs[idx];
+    unawaited(closing.controller?.stopLoading());
+    unawaited(
+      closing.controller?.loadUrl(
+        urlRequest: URLRequest(url: WebUri('about:blank')),
+      ),
+    );
     setState(() {
       _tabs.removeAt(idx);
       if (_tabs.isEmpty) {
@@ -484,7 +493,11 @@ class _BrowserScreenState extends State<BrowserScreen>
       return;
     }
     try {
-      await DownloadManager().startGenericDownload(video.url, video.name);
+      await DownloadManager().startGenericDownload(
+        video.url,
+        video.name,
+        referer: video.referer,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
@@ -940,16 +953,16 @@ class _BrowserScreenState extends State<BrowserScreen>
             adBlockEnabled: _adBlockEnabled,
             redirectBlockEnabled: _redirectBlockEnabled,
           )) {
-            if (mounted) {
-              setState(() => tab.blockedCount++);
-              if (tab.state.id == _activeTabId) {
-                _showBlockedNotice(
-                  tab: tab,
-                  label: 'Redirect blocked',
-                  target: uri,
-                  openInNewTab: false,
-                );
-              }
+            tab.blockedCount++;
+            if (mounted &&
+                tab.state.id == _activeTabId &&
+                navigationAction.isForMainFrame != false) {
+              _showBlockedNotice(
+                tab: tab,
+                label: 'Redirect blocked',
+                target: uri,
+                openInNewTab: false,
+              );
             }
             return NavigationActionPolicy.CANCEL;
           }
@@ -965,9 +978,7 @@ class _BrowserScreenState extends State<BrowserScreen>
             _adBlockEnabled &&
             !tab.temporarilyAllowedHosts.contains(uri.host.toLowerCase()) &&
             BrowserAdBlocker.shouldBlockRequest(uri)) {
-          if (mounted) {
-            setState(() => tab.blockedCount++);
-          }
+          tab.blockedCount++;
           return WebResourceResponse(
             contentType: 'text/plain',
             contentEncoding: 'utf-8',
@@ -1045,22 +1056,82 @@ class _BrowserScreenState extends State<BrowserScreen>
           tab.canGoForward = forward;
         });
       },
+      onUpdateVisitedHistory: (controller, url, isReload) async {
+        if (!mounted || url == null) return;
+        final urlStr = url.toString();
+        final back = await controller.canGoBack();
+        final forward = await controller.canGoForward();
+        if (!mounted) return;
+        final changed = tab.state.url != urlStr;
+        setState(() {
+          tab.state = tab.state.copyWith(url: urlStr);
+          tab.canGoBack = back;
+          tab.canGoForward = forward;
+          if (changed && tab.state.id == _activeTabId && !_urlFocusNode.hasFocus) {
+            _urlController.text = urlStr;
+          }
+        });
+        if (changed) {
+          _recordMedia(tab, urlStr);
+          if (tab.state.id == _activeTabId) {
+            unawaited(_refreshBookmarkStatus(urlStr));
+          }
+          unawaited(_persistSession());
+        }
+      },
+      onDownloadStartRequest: (controller, downloadRequest) async {
+        final urlStr = downloadRequest.url.toString();
+        if (urlStr.isEmpty) return;
+        final name = (downloadRequest.suggestedFilename ?? '').trim().isNotEmpty
+            ? downloadRequest.suggestedFilename!.trim()
+            : BrowserAdBlocker.displayNameForMedia(
+                urlStr,
+                pageTitle: tab.state.title,
+              );
+        try {
+          await DownloadManager().startGenericDownload(
+            urlStr,
+            name,
+            referer: tab.state.url,
+          );
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Download queued: $name')),
+          );
+        } catch (error) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not start download: $error')),
+          );
+        }
+      },
+      onEnterFullscreen: (controller) {
+        _isFullscreen = true;
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        SystemChrome.setPreferredOrientations(const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      },
+      onExitFullscreen: (controller) {
+        _isFullscreen = false;
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        SystemChrome.setPreferredOrientations(const []);
+      },
       onCreateWindow: (controller, createWindowAction) async {
         final targetWebUri = createWindowAction.request.url;
         final targetUri = targetWebUri != null
             ? Uri.tryParse(targetWebUri.toString())
             : null;
         if (_popupBlockEnabled) {
-          if (mounted) {
-            setState(() => tab.blockedCount++);
-            if (targetUri != null && tab.state.id == _activeTabId) {
-              _showBlockedNotice(
-                tab: tab,
-                label: 'Popup blocked',
-                target: targetUri,
-                openInNewTab: true,
-              );
-            }
+          tab.blockedCount++;
+          if (mounted && targetUri != null && tab.state.id == _activeTabId) {
+            _showBlockedNotice(
+              tab: tab,
+              label: 'Popup blocked',
+              target: targetUri,
+              openInNewTab: true,
+            );
           }
           return false;
         }
@@ -1074,6 +1145,10 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   @override
   void dispose() {
+    if (_isFullscreen) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      SystemChrome.setPreferredOrientations(const []);
+    }
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_persistSession());
     _urlController.dispose();

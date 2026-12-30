@@ -96,7 +96,7 @@ class DownloadService : Service() {
         if (!DownloadStore.tryStart(id)) return
         val directory = DownloadPublisher.staging(this, id)
         check(directory.isDirectory || directory.mkdirs()) { "Could not create download directory." }
-        fun buildRequest(forceIpv4: Boolean = false) = MediaExtractor.request(task.url, this).apply {
+        fun buildRequest(forceIpv4: Boolean = false) = MediaExtractor.request(task.url, this, task.referer).apply {
             MediaExtractor.configureFormat(this, task.format)
             if (forceIpv4) addOption("--force-ipv4")
             addOption("--continue")
@@ -257,7 +257,7 @@ class DownloadService : Service() {
             DownloadStore.initialize(context)
             val url = MediaExtractor.requireUrl(args["url"] as? String ?: "")
             val task = DownloadStore.add(url, args["format"] as? String ?: "best", args["title"] as? String ?: "Video",
-                args["videoId"] as? String ?: "", args["thumbnailUrl"] as? String ?: "")
+                args["videoId"] as? String ?: "", args["thumbnailUrl"] as? String ?: "", args["referer"] as? String ?: "")
             start(context, task.id)
         }
 

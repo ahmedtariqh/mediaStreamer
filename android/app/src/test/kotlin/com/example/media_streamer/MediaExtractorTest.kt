@@ -63,4 +63,10 @@ class MediaExtractorTest {
         val request = MediaExtractor.request("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         assertEquals("ejs:github", request.getOption("--remote-components"))
     }
+    @Test fun requestsAttachHttpRefererWhenProvided() {
+        val withRef = MediaExtractor.request("https://cdn.example.com/stream.m3u8", referer = "https://watch.example.com/ep1")
+        assertEquals("https://watch.example.com/ep1", withRef.getOption("--referer"))
+        val badRef = MediaExtractor.request("https://cdn.example.com/stream.m3u8", referer = "file:///etc/passwd")
+        assertFalse(badRef.hasOption("--referer"))
+    }
 }

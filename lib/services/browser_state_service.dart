@@ -131,8 +131,15 @@ class BrowserStateService {
     final prefs = await SharedPreferences.getInstance();
     final String? data = prefs.getString(_bookmarksKey);
     if (data == null) return [];
-    final List<dynamic> jsonList = jsonDecode(data);
-    return jsonList.map((j) => BrowserBookmark.fromJson(j)).toList();
+    try {
+      final List<dynamic> jsonList = jsonDecode(data);
+      return jsonList
+          .whereType<Map<String, dynamic>>()
+          .map(BrowserBookmark.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   static Future<void> addBookmark(String url, String title) async {
@@ -169,8 +176,15 @@ class BrowserStateService {
     final prefs = await SharedPreferences.getInstance();
     final String? data = prefs.getString(_historyKey);
     if (data == null) return [];
-    final List<dynamic> jsonList = jsonDecode(data);
-    return jsonList.map((j) => BrowserHistoryItem.fromJson(j)).toList();
+    try {
+      final List<dynamic> jsonList = jsonDecode(data);
+      return jsonList
+          .whereType<Map<String, dynamic>>()
+          .map(BrowserHistoryItem.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   static Future<void> addHistory(String url, String title) async {

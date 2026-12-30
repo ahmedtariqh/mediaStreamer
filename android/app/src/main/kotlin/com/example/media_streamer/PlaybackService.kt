@@ -489,6 +489,10 @@ class PlaybackService : Service() {
                 media.addOption(":file-caching=300")
             } else {
                 media.addOption(":network-caching=${prefs.getInt("networkCaching", 1500)}")
+                val referer = item.optString("sourceUrl")
+                if (referer.startsWith("http://") || referer.startsWith("https://")) {
+                    media.addOption(":http-referrer=$referer")
+                }
             }
             resumeAt = targetResume
             p.media = media

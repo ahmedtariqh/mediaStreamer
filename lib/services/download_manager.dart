@@ -154,11 +154,16 @@ class DownloadManager extends ChangeNotifier with WidgetsBindingObserver {
     await refresh();
   }
 
-  Future<void> startGenericDownload(String url, String fileName) async {
+  Future<void> startGenericDownload(
+    String url,
+    String fileName, {
+    String? referer,
+  }) async {
     await _native.enqueue({
       'url': MediaUrl.require(url),
       'format': 'best',
       'title': fileName,
+      if (referer != null && referer.isNotEmpty) 'referer': referer,
     });
     await refresh();
   }

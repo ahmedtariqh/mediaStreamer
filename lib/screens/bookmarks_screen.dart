@@ -21,6 +21,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
 
   Future<void> _loadBookmarks() async {
     final bookmarks = await BrowserStateService.getBookmarks();
+    if (!mounted) return;
     setState(() {
       _bookmarks = bookmarks;
       _isLoading = false;

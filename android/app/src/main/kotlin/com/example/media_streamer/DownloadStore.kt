@@ -13,6 +13,7 @@ internal data class NativeTask(
     var title: String,
     val videoId: String = "",
     val thumbnailUrl: String = "",
+    val referer: String = "",
     @Volatile var status: String = "queued",
     var filePath: String = "",
     var contentUri: String = "",
@@ -24,7 +25,7 @@ internal data class NativeTask(
     var completedAt: Long = 0,
 ) {
     fun map(): Map<String, Any?> = mapOf("id" to id, "url" to url, "format" to format,
-        "title" to title, "videoId" to videoId, "thumbnailUrl" to thumbnailUrl,
+        "title" to title, "videoId" to videoId, "thumbnailUrl" to thumbnailUrl, "referer" to referer,
         "status" to status, "filePath" to filePath, "contentUri" to contentUri,
         "progress" to progress, "downloadedBytes" to downloadedBytes,
         "totalBytes" to totalBytes, "speed" to speed, "error" to error, "completedAt" to completedAt)
@@ -48,6 +49,7 @@ internal object DownloadStore {
                     val task = NativeTask(id = obj.getString("id"), url = obj.getString("url"),
                         format = obj.getString("format"), title = obj.optString("title", "Video"),
                         videoId = obj.optString("videoId"), thumbnailUrl = obj.optString("thumbnailUrl"),
+                        referer = obj.optString("referer"),
                         status = if (interrupted) "paused" else obj.optString("status", "failed"),
                         filePath = obj.optString("filePath"), contentUri = obj.optString("contentUri"),
                         completedAt = obj.optLong("completedAt"),
@@ -59,13 +61,13 @@ internal object DownloadStore {
     }
 
     @Synchronized
-    fun add(url: String, format: String, title: String, videoId: String, thumbnail: String): NativeTask {
+    fun add(url: String, format: String, title: String, videoId: String, thumbnail: String, referer: String = ""): NativeTask {
         require(MediaExtractor.validFormat(format)) { "Unsupported download format." }
         val key = MediaExtractor.identity(url)
         val duplicate = tasks.values.any { MediaExtractor.identity(it.url) == key && it.format == format &&
             (it.status in listOf("queued", "downloading", "paused") || it.status == "completed" && File(it.filePath).exists()) }
         require(!duplicate) { "This format is already downloading or saved. Choose another format or remove the saved file first." }
-        val task = NativeTask(url = url, format = format, title = title.ifBlank { "Video" }, videoId = videoId, thumbnailUrl = thumbnail)
+        val task = NativeTask(url = url, format = format, title = title.ifBlank { "Video" }, videoId = videoId, thumbnailUrl = thumbnail, referer = referer)
         tasks[task.id] = task
         persist()
         return task

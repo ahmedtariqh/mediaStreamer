@@ -33,11 +33,14 @@ object MediaExtractor {
         File(context.applicationContext.cacheDir, "yt-dlp").deleteRecursively()
     }
 
-    fun request(url: String, context: Context? = null): YoutubeDLRequest = YoutubeDLRequest(requireUrl(url)).apply {
+    fun request(url: String, context: Context? = null, referer: String? = null): YoutubeDLRequest = YoutubeDLRequest(requireUrl(url)).apply {
         addOption("--no-playlist")
         addOption("--no-warnings")
         addOption("--remote-components", "ejs:github")
         if (context != null) addOption("--cache-dir", cacheDir(context).absolutePath)
+        if (!referer.isNullOrBlank() && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+            addOption("--referer", referer)
+        }
         addOption("--socket-timeout", 20)
         addOption("--retries", 3)
         addOption("--fragment-retries", 3)
@@ -46,16 +49,31 @@ object MediaExtractor {
 
     fun extract(context: Context, url: String): Map<String, Any> {
         initialize(context)
-        val request = request(url, context).apply {
-            addOption("--dump-single-json")
-            addOption("--skip-download")
+        fun executeExtract(forceIpv4: Boolean): JSONObject {
+            val request = request(url, context).apply {
+                if (forceIpv4) addOption("--force-ipv4")
+                addOption("--dump-single-json")
+                addOption("--skip-download")
+            }
+            val id = "metadata-${UUID.randomUUID()}"
+            val timeout = timeouts.schedule({ YoutubeDL.getInstance().destroyProcessById(id) }, 60, TimeUnit.SECONDS)
+            return try {
+                JSONObject(YoutubeDL.getInstance().execute(request, id, null).out)
+            } finally {
+                timeout.cancel(false)
+            }
         }
-        val id = "metadata-${UUID.randomUUID()}"
-        val timeout = timeouts.schedule({ YoutubeDL.getInstance().destroyProcessById(id) }, 60, TimeUnit.SECONDS)
         val data = try {
-            JSONObject(YoutubeDL.getInstance().execute(request, id, null).out)
-        } finally {
-            timeout.cancel(false)
+            executeExtract(forceIpv4 = false)
+        } catch (firstError: Exception) {
+            val msg = firstError.message.orEmpty()
+            if (msg.contains("403") || msg.contains("Forbidden", true)) {
+                clearCache(context)
+                ExtractorUpdater.check(context, force = true)
+                executeExtract(forceIpv4 = true)
+            } else {
+                throw firstError
+            }
         }
         return parseInfo(data)
     }
