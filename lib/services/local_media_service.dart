@@ -158,10 +158,11 @@ class LocalMediaService {
           final modified = map['modified'] as int? ?? 0;
           final isVideo = map['isVideo'] as bool? ?? true;
 
+          final sep = path.lastIndexOf('/');
           return MediaFile(
             path: path,
             name: name,
-            directory: path.substring(0, path.lastIndexOf('/')),
+            directory: sep >= 0 ? path.substring(0, sep) : '',
             sizeBytes: size,
             lastModified: DateTime.fromMillisecondsSinceEpoch(modified * 1000),
             type: isVideo ? MediaFileType.video : MediaFileType.audio,

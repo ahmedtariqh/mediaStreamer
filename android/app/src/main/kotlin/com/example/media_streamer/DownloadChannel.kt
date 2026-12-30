@@ -12,13 +12,14 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 internal class DownloadChannel(private val activity: Activity, engine: FlutterEngine) {
+    private val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "com.mediastreamer/downloads")
     private val main = Handler(Looper.getMainLooper())
     private var pending: (() -> Unit)? = null
     private var pendingResult: MethodChannel.Result? = null
 
     init {
         DownloadStore.initialize(activity)
-        MethodChannel(engine.dartExecutor.binaryMessenger, "com.mediastreamer/downloads").setMethodCallHandler { call, result ->
+        channel.setMethodCallHandler { call, result ->
             val args = (call.arguments as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()
             val work = {
                 val executor = if (call.method == "extract") MediaExtractor.metadataExecutor else MediaExtractor.controlExecutor
@@ -67,5 +68,12 @@ internal class DownloadChannel(private val activity: Activity, engine: FlutterEn
         pendingResult = null
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) work?.invoke()
         else result?.error("STORAGE_PERMISSION", "Storage permission is required to save downloads on this Android version.", null)
+    }
+
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        pending = null
+        pendingResult?.error("CANCELLED", "Activity closed", null)
+        pendingResult = null
     }
 }

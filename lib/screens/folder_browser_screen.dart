@@ -70,7 +70,9 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
   }
 
   void _goUp() {
-    final parent = _currentPath.substring(0, _currentPath.lastIndexOf('/'));
+    final sep = _currentPath.lastIndexOf('/');
+    if (sep <= 0) return;
+    final parent = _currentPath.substring(0, sep);
     if (parent.isEmpty || parent == '/storage/emulated') return;
     _navigateTo(parent);
   }
@@ -94,6 +96,21 @@ class _FolderBrowserScreenState extends State<FolderBrowserScreen> {
     const root = '/storage/emulated/0';
     if (_currentPath == root) {
       return [(label: 'Internal Storage', path: root)];
+    }
+    if (!_currentPath.startsWith(root)) {
+      final segments = _currentPath
+          .split('/')
+          .where((s) => s.isNotEmpty)
+          .toList();
+      final crumbs = <({String label, String path})>[];
+      var accumulated = '';
+      for (final seg in segments) {
+        accumulated = '$accumulated/$seg';
+        crumbs.add((label: seg, path: accumulated));
+      }
+      return crumbs.isEmpty
+          ? [(label: 'Storage', path: _currentPath)]
+          : crumbs;
     }
     final relPath = _currentPath.substring(root.length);
     final segments = relPath.split('/').where((s) => s.isNotEmpty).toList();

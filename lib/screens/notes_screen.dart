@@ -36,9 +36,19 @@ class _NotesScreenState extends State<NotesScreen> {
   Future<void> _loadNotes() async {
     setState(() => _isLoading = true);
     final notes = await DatabaseService.getNotes();
+    if (!mounted) return;
+    final query = _searchController.text.trim().toLowerCase();
     setState(() {
       _notes = notes;
-      _filteredNotes = notes;
+      _filteredNotes = query.isEmpty
+          ? notes
+          : notes
+                .where(
+                  (n) =>
+                      n.title.toLowerCase().contains(query) ||
+                      n.notes.toLowerCase().contains(query),
+                )
+                .toList();
       _isLoading = false;
     });
   }

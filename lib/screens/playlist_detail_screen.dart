@@ -88,6 +88,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
     }
 
     final items = _playable;
+    if (items.isEmpty) return;
     LibraryActions.play(
       context,
       items,
@@ -141,7 +142,9 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
           IconButton(
             tooltip: 'Export playlist',
             icon: const Icon(Icons.ios_share),
-            onPressed: () => LibraryActions.exportPlaylist(context, _playable),
+            onPressed: _playable.isEmpty
+                ? null
+                : () => LibraryActions.exportPlaylist(context, _playable),
           ),
           IconButton(
             icon: const Icon(Icons.refresh),

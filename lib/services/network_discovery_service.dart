@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 class NetworkDiscoveryService {
   BonsoirBroadcast? _broadcast;
   BonsoirDiscovery? _discovery;
+  StreamSubscription<BonsoirDiscoveryEvent>? _discoverySub;
 
   final String _serviceType = '_mediastr._tcp';
   final List<BonsoirService> _discoveredDevices = [];
@@ -46,12 +47,12 @@ class NetworkDiscoveryService {
   Future<void> startDiscovery() async {
     await stopDiscovery();
     _discoveredDevices.clear();
-    _devicesController.add([]);
+    if (!_devicesController.isClosed) _devicesController.add([]);
 
     _discovery = BonsoirDiscovery(type: _serviceType);
     await _discovery!.initialize();
 
-    _discovery!.eventStream!.listen((event) {
+    _discoverySub = _discovery!.eventStream?.listen((event) {
       debugPrint(
         '[Discovery] Event: ${event.runtimeType} - ${event.service?.name}',
       );
@@ -63,7 +64,11 @@ class NetworkDiscoveryService {
         );
         if (!_discoveredDevices.any((d) => d.name == resolved.name)) {
           _discoveredDevices.add(resolved);
+          if (!_devicesController.isClosed) {
+            if (!_devicesController.isClosed) {
           _devicesController.add(List.from(_discoveredDevices));
+        }
+          }
         }
       } else if (event is BonsoirDiscoveryServiceFoundEvent) {
         debugPrint('[Discovery] Found (unresolved): ${event.service.name}');
@@ -71,7 +76,9 @@ class NetworkDiscoveryService {
       } else if (event is BonsoirDiscoveryServiceLostEvent) {
         debugPrint('[Discovery] Lost: ${event.service.name}');
         _discoveredDevices.removeWhere((d) => d.name == event.service.name);
-        _devicesController.add(List.from(_discoveredDevices));
+        if (!_devicesController.isClosed) {
+          _devicesController.add(List.from(_discoveredDevices));
+        }
       }
     });
 
@@ -81,6 +88,8 @@ class NetworkDiscoveryService {
 
   /// Stop discovery.
   Future<void> stopDiscovery() async {
+    await _discoverySub?.cancel();
+    _discoverySub = null;
     if (_discovery != null && !_discovery!.isStopped) {
       await _discovery!.stop();
     }

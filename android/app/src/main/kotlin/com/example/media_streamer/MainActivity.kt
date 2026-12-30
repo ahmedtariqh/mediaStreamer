@@ -90,6 +90,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        downloadChannel?.dispose()
         playbackBridge?.dispose()
         mediaWorker.shutdown()
         super.onDestroy()
@@ -115,6 +116,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleViewIntent(intent)
 
         val path = initialFilePath ?: return

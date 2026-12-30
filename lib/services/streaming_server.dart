@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
@@ -24,6 +25,7 @@ class StreamingServer {
         .addHandler(_handleRequest);
 
     _server = await shelf_io.serve(handler, InternetAddress.anyIPv4, _port);
+    _port = _server!.port;
     _server!.autoCompress = false; // Don't compress video streams
 
     final ip = await getLocalIp();
@@ -93,7 +95,7 @@ class StreamingServer {
       );
     }
 
-    final fileName = p.basename(_currentFilePath!);
+    final fileName = const HtmlEscape().convert(p.basename(_currentFilePath!));
     final mimeType = _getMimeType(_currentFilePath!);
 
     final html =
@@ -188,7 +190,7 @@ class StreamingServer {
 <body>
   <div class="container">
     <div class="header">
-      <h1>📡 MediaStreamer</h1>
+      <h1 style="display:inline-flex;align-items:center;gap:10px;justify-content:center"><svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="ms" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse"><stop stop-color="#6C63FF"/><stop offset="1" stop-color="#00D9FF"/></linearGradient></defs><path d="M7 8.5C7 6.8 8.9 5.8 10.3 6.7L20.5 13.7C21.8 14.6 21.8 16.4 20.5 17.3L10.3 24.3C8.9 25.2 7 24.2 7 22.5V8.5Z" stroke="url(#ms)" stroke-width="3.2" stroke-linejoin="round"/><path d="M23.5 11.5C25.3 13.8 25.3 17.2 23.5 19.5" stroke="url(#ms)" stroke-width="2.6" stroke-linecap="round"/><path d="M26.8 8.8C29.6 12.6 29.6 18.4 26.8 22.2" stroke="url(#ms)" stroke-width="2.6" stroke-linecap="round"/></svg>MediaStreamer</h1>
       <p>Now streaming</p>
     </div>
     <div class="player-wrapper">
@@ -237,11 +239,25 @@ class StreamingServer {
       // Handle range request for seeking
       final match = RegExp(r'bytes=(\d+)-(\d*)').firstMatch(rangeHeader);
       if (match != null) {
-        final start = int.parse(match.group(1)!);
-        final end = match.group(2)!.isNotEmpty
-            ? int.parse(match.group(2)!)
+        final start = int.tryParse(match.group(1)!);
+        final requestedEnd = match.group(2)!.isNotEmpty
+            ? int.tryParse(match.group(2)!)
             : fileSize - 1;
-
+        if (fileSize <= 0 ||
+            start == null ||
+            requestedEnd == null ||
+            start >= fileSize ||
+            start > requestedEnd) {
+          return shelf.Response(
+            416,
+            headers: {
+              'Content-Range': 'bytes */$fileSize',
+              'Accept-Ranges': 'bytes',
+              'Access-Control-Allow-Origin': '*',
+            },
+          );
+        }
+        final end = requestedEnd.clamp(start, fileSize - 1);
         final stream = file.openRead(start, end + 1);
 
         return shelf.Response(
@@ -279,8 +295,12 @@ class StreamingServer {
 
   /// Get the local WiFi IP address.
   static Future<String> getLocalIp() async {
-    final info = NetworkInfo();
-    final ip = await info.getWifiIP();
-    return ip ?? '0.0.0.0';
+    try {
+      final info = NetworkInfo();
+      final ip = await info.getWifiIP();
+      return ip ?? '0.0.0.0';
+    } catch (_) {
+      return '0.0.0.0';
+    }
   }
 }

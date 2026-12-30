@@ -25,7 +25,7 @@ class WebhookService {
     final prefs = await SharedPreferences.getInstance();
     final enabled = prefs.getBool(_kEnabled) ?? false;
     if (!enabled) return;
-    final minutes = prefs.getInt(_kIntervalMinutes) ?? 60;
+    final minutes = (prefs.getInt(_kIntervalMinutes) ?? 60).clamp(1, 1440);
     _timer?.cancel();
     _timer = Timer.periodic(Duration(minutes: minutes), (_) => sendNow());
   }
@@ -47,6 +47,7 @@ class WebhookService {
   /// Immediately sends notes/links to the configured webhook URL.
   /// Returns `true` on success.
   static Future<bool> sendNow() async {
+    if (isSending.value) return false;
     final prefs = await SharedPreferences.getInstance();
     final url = prefs.getString(_kUrl) ?? '';
     if (url.isEmpty) {
@@ -86,11 +87,13 @@ class WebhookService {
         payload['youtubeLinks'] = links.map((l) => l.toJson()).toList();
       }
 
-      final response = await http.post(
-        Uri.parse(url),
-        headers: {'Content-Type': 'application/json'},
-        body: const JsonEncoder.withIndent('  ').convert(payload),
-      );
+      final response = await http
+          .post(
+            Uri.parse(url),
+            headers: {'Content-Type': 'application/json'},
+            body: const JsonEncoder.withIndent('  ').convert(payload),
+          )
+          .timeout(const Duration(seconds: 20));
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         // Success – optionally delete sent data

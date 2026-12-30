@@ -29,7 +29,7 @@ class _StreamScreenState extends State<StreamScreen> {
     // Auto-start server if filePath is provided
     if (widget.filePath != null) {
       Future.delayed(const Duration(milliseconds: 500), () {
-        _startServer();
+        if (mounted) _startServer();
       });
     }
   }
@@ -47,12 +47,16 @@ class _StreamScreenState extends State<StreamScreen> {
   }
 
   Future<void> _startServer() async {
-    if (widget.filePath == null) return;
+    if (widget.filePath == null || !mounted) return;
 
     setState(() => _isStarting = true);
 
     try {
       final url = await _server.startServer(widget.filePath!);
+      if (!mounted) {
+        await _server.stopServer();
+        return;
+      }
       await _discovery.startBroadcast(
         deviceName: 'MediaStreamer-${DateTime.now().millisecondsSinceEpoch}',
         port: _server.port,
@@ -63,6 +67,9 @@ class _StreamScreenState extends State<StreamScreen> {
           _streamUrl = url;
           _isStarting = false;
         });
+      } else {
+        await _server.stopServer();
+        await _discovery.stopBroadcast();
       }
     } catch (e) {
       if (mounted) {

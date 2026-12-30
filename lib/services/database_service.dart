@@ -9,11 +9,20 @@ import '../models/playlist_item.dart';
 
 class DatabaseService {
   static Database? _database;
+  static Future<Database>? _opening;
 
   static Future<Database> get database async {
     if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
+    _opening ??= _initDatabase().then((db) {
+      _database = db;
+      return db;
+    });
+    try {
+      return await _opening!;
+    } catch (_) {
+      _opening = null;
+      rethrow;
+    }
   }
 
   static Future<Database> _initDatabase() async {

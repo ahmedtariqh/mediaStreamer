@@ -69,13 +69,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await prefs.setBool('resumePlayback', value);
     await MediaPreferences.instance.settings({'resume': value});
     await PlaybackController.instance.command('settings', {'resume': value});
-    setState(() => _resumePlayback = value);
+    if (mounted) setState(() => _resumePlayback = value);
   }
 
   Future<void> _setShowResumeOnStartup(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('showResumeOnStartup', value);
-    setState(() => _showResumeOnStartup = value);
+    if (mounted) setState(() => _showResumeOnStartup = value);
   }
 
   Future<void> _clearHistory() async {
@@ -134,7 +134,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await _setWebhookPref('webhookUrl', url);
     }
     await _setWebhookPref('webhookEnabled', value);
-    setState(() => _webhookEnabled = value);
+    if (mounted) setState(() => _webhookEnabled = value);
     if (value) {
       await WebhookService.restart();
     } else {
@@ -144,18 +144,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _setWebhookInterval(int minutes) async {
     await _setWebhookPref('webhookIntervalMinutes', minutes);
-    setState(() => _webhookInterval = minutes);
+    if (mounted) setState(() => _webhookInterval = minutes);
     if (_webhookEnabled) await WebhookService.restart();
   }
 
   Future<void> _toggleSendNotes(bool value) async {
     await _setWebhookPref('webhookSendNotes', value);
-    setState(() => _webhookSendNotes = value);
+    if (mounted) setState(() => _webhookSendNotes = value);
   }
 
   Future<void> _toggleSendLinks(bool value) async {
     await _setWebhookPref('webhookSendLinks', value);
-    setState(() => _webhookSendLinks = value);
+    if (mounted) setState(() => _webhookSendLinks = value);
   }
 
   Future<void> _toggleDeleteAfterSend(bool value) async {
@@ -185,12 +185,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (confirmed != true) return;
     }
     await _setWebhookPref('webhookDeleteAfterSend', value);
-    setState(() => _webhookDeleteAfterSend = value);
+    if (mounted) setState(() => _webhookDeleteAfterSend = value);
   }
 
-  Future<String?> _promptWebhookUrl() {
+  Future<String?> _promptWebhookUrl() async {
     final controller = TextEditingController(text: _webhookUrl);
-    return showDialog<String>(
+    final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Webhook URL'),
@@ -215,6 +215,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
+    Future<void>.delayed(const Duration(seconds: 1), controller.dispose);
+    if (result != null && result.isNotEmpty) {
+      final parsed = Uri.tryParse(result);
+      if (parsed == null ||
+          (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+          parsed.host.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Please enter a valid http:// or https:// URL'),
+            ),
+          );
+        }
+        return null;
+      }
+    }
+    return result;
   }
 
   Future<void> _editWebhookUrl() async {
@@ -222,7 +239,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (url == null) return;
     _webhookUrl = url;
     await _setWebhookPref('webhookUrl', url);
-    setState(() {});
+    if (mounted) setState(() {});
     if (_webhookEnabled && url.isEmpty) {
       await _toggleWebhookEnabled(false);
     }

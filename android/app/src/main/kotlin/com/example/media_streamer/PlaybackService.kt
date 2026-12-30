@@ -161,6 +161,7 @@ class PlaybackService : Service() {
     private val renderers = linkedMapOf<String, RendererItem>()
     private var castName: String? = null
     private var multicast: android.net.wifi.WifiManager.MulticastLock? = null
+    private val stopDiscoveryRunnable = Runnable { stopDiscovery() }
     private val noisy =
         object : BroadcastReceiver() {
             override fun onReceive(c: Context?, i: Intent?) {
@@ -799,12 +800,16 @@ class PlaybackService : Service() {
                     vlc!!
                 }
         multicast =
-            (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
-                .createMulticastLock("MediaStreamer renderers")
-                .apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
+            try {
+                (applicationContext.getSystemService(WIFI_SERVICE) as? android.net.wifi.WifiManager)
+                    ?.createMulticastLock("MediaStreamer renderers")
+                    ?.apply {
+                        setReferenceCounted(false)
+                        acquire()
+                    }
+            } catch (_: Exception) {
+                null
+            }
         RendererDiscoverer.list(engine)?.forEach { desc ->
             val d = RendererDiscoverer(engine, desc.name)
             d.setEventListener { event ->
@@ -828,7 +833,8 @@ class PlaybackService : Service() {
             discoverers.add(d)
             d.start()
         }
-        main.postDelayed({ stopDiscovery() }, 120000)
+        main.removeCallbacks(stopDiscoveryRunnable)
+        main.postDelayed(stopDiscoveryRunnable, 120000)
     }
 
     private fun stopDiscovery() {
@@ -1048,7 +1054,9 @@ class PlaybackService : Service() {
         stopDiscovery()
         renderers.values.forEach { it.release() }
         renderers.clear()
-        unregisterReceiver(noisy)
+        try {
+            unregisterReceiver(noisy)
+        } catch (_: Exception) {}
         session?.release()
         if (wake?.isHeld == true) wake?.release()
         if (Build.VERSION.SDK_INT >= 26) focus?.let { audio.abandonAudioFocusRequest(it) }

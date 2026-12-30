@@ -35,11 +35,20 @@ class _ReceiverScreenState extends State<ReceiverScreen> {
   }
 
   Future<void> _startScan() async {
+    if (!mounted) return;
     setState(() => _isScanning = true);
-    await _discovery.startDiscovery();
-    // Give it a moment for UI feedback
-    await Future.delayed(const Duration(seconds: 3));
-    if (mounted) setState(() => _isScanning = false);
+    try {
+      await _discovery.startDiscovery();
+      await Future.delayed(const Duration(seconds: 3));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Discovery error: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _isScanning = false);
+    }
   }
 
   void _connectToDevice(BonsoirService service) {
@@ -105,7 +114,9 @@ class _ReceiverScreenState extends State<ReceiverScreen> {
           FilledButton(
             onPressed: () {
               final ip = ipController.text.trim();
-              final port = portController.text.trim();
+              final port = portController.text.trim().isEmpty
+                  ? '8080'
+                  : portController.text.trim();
               if (ip.isEmpty) return;
               Navigator.pop(ctx);
               final url = 'http://$ip:$port/stream';
@@ -124,7 +135,12 @@ class _ReceiverScreenState extends State<ReceiverScreen> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      Future<void>.delayed(const Duration(seconds: 1), () {
+        ipController.dispose();
+        portController.dispose();
+      });
+    });
   }
 
   @override

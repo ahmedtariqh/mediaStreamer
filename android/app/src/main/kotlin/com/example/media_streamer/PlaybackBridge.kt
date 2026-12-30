@@ -205,9 +205,12 @@ class PlaybackBridge(private val activity: MainActivity, engine: FlutterEngine) 
 
     fun enterPip() {
         if (Build.VERSION.SDK_INT < 26) return
-        activity.enterPictureInPictureMode(
-            PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
-        )
+        if (!activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        try {
+            activity.enterPictureInPictureMode(
+                PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+            )
+        } catch (_: Exception) {}
     }
 
     fun autoPip() {

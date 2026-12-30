@@ -28,7 +28,8 @@ internal object DownloadPublisher {
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: error("Could not create a file in Downloads.")
             try {
-                resolver.openOutputStream(uri, "w")!!.use { output -> source.inputStream().use { it.copyTo(output) } }
+                (resolver.openOutputStream(uri, "w") ?: error("Could not open output stream for download."))
+                    .use { output -> source.inputStream().use { it.copyTo(output) } }
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)

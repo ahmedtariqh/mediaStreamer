@@ -170,14 +170,11 @@ class HomeScreenState extends State<HomeScreen>
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ShaderMask(
-              shaderCallback: (bounds) => LinearGradient(
-                colors: [
-                  theme.colorScheme.primary,
-                  theme.colorScheme.secondary,
-                ],
-              ).createShader(bounds),
-              child: const Icon(Icons.stream, color: Colors.white, size: 28),
+            Image.asset(
+              'assets/icon.png',
+              width: 28,
+              height: 28,
+              fit: BoxFit.contain,
             ),
             const SizedBox(width: 10),
             const Text('MediaStreamer'),
@@ -197,30 +194,11 @@ class HomeScreenState extends State<HomeScreen>
                 animation: _pulseAnimation,
                 builder: (context, child) =>
                     Transform.scale(scale: _pulseAnimation.value, child: child),
-                child: Container(
-                  width: 100,
-                  height: 100,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [
-                        theme.colorScheme.primary,
-                        theme.colorScheme.secondary,
-                      ],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: theme.colorScheme.primary.withValues(alpha: 0.4),
-                        blurRadius: 30,
-                        spreadRadius: 5,
-                      ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.download_rounded,
-                    size: 48,
-                    color: Colors.white,
-                  ),
+                child: Image.asset(
+                  'assets/icon.png',
+                  width: 96,
+                  height: 96,
+                  fit: BoxFit.contain,
                 ),
               ),
             ),

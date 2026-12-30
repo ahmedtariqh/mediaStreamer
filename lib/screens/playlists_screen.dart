@@ -65,7 +65,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
       ),
     );
 
-    nameController.dispose();
+    Future<void>.delayed(const Duration(seconds: 1), nameController.dispose);
 
     if (name != null && name.isNotEmpty) {
       await DatabaseService.createPlaylist(
@@ -100,7 +100,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
       ),
     );
 
-    nameController.dispose();
+    Future<void>.delayed(const Duration(seconds: 1), nameController.dispose);
 
     if (name != null && name.isNotEmpty && playlist.id != null) {
       await DatabaseService.renamePlaylist(playlist.id!, name);
@@ -226,7 +226,9 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
               MaterialPageRoute(
                 builder: (_) => PlaylistDetailScreen(playlist: playlist),
               ),
-            ).then((_) => _loadPlaylists());
+            ).then((_) {
+              if (mounted) _loadPlaylists();
+            });
           }
         },
       ),

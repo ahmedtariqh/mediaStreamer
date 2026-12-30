@@ -1,7 +1,7 @@
 name: media_streamer
 description: "Media downloads, libraries and LibVLC playback."
 publish_to: 'none'
-version: 0.4.10+14
+version: 0.4.11+15
 
 environment:
   sdk: ^3.11.0
